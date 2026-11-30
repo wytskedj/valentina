@@ -59,6 +59,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFuture>
+#include <QStandardPaths>
 #include <QGlobalStatic>
 #include <QGridLayout>
 #include <QLocalServer>
