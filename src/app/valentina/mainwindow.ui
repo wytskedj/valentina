@@ -1014,7 +1014,7 @@
   </action>
   <action name="actionPattern_properties">
    <property name="icon">
-    <iconset theme="QIcon::ThemeIcon::DocumentProperties"/>
+    <iconset theme="document-properties"/>
    </property>
    <property name="text">
     <string>Pattern properties</string>
