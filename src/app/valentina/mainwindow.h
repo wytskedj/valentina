@@ -202,6 +202,7 @@ private slots:
     void ToolPointOfIntersectionArcs(bool checked);
     void ToolPointOfIntersectionCircles(bool checked);
     void ToolPointOfIntersectionCurves(bool checked);
+    void ToolCurveLineIntersection(bool checked);
     void ToolPointFromCircleAndTangent(bool checked);
     void ToolPointFromArcAndTangent(bool checked);
     void ToolArcWithLength(bool checked);

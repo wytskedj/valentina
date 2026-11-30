@@ -109,6 +109,7 @@ const QString AttrPenStyle = QStringLiteral("penStyle");
 const QString AttrFirstArc = QStringLiteral("firstArc");
 const QString AttrSecondArc = QStringLiteral("secondArc");
 const QString AttrCrossPoint = QStringLiteral("crossPoint");
+const QString AttrSolution = QStringLiteral("solution");
 const QString AttrVCrossPoint = QStringLiteral("vCrossPoint");
 const QString AttrHCrossPoint = QStringLiteral("hCrossPoint");
 const QString AttrAxisType = QStringLiteral("axisType");

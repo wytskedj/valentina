@@ -75,6 +75,7 @@
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersection.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectionarcs.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectioncircles.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolcurvelineintersection.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectioncurves.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtooltriangle.h"
 #include "../vtools/tools/drawTools/vtoolline.h"
@@ -360,7 +361,7 @@ auto VPatternRecipe::Draft(const QDomElement &draft) -> QDomElement
 auto VPatternRecipe::Step(const VToolRecord &tool, const VContainer &data) -> QDomElement
 {
     // This check helps to find missed tools in the switch
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Not all tools were used in history.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Not all tools were used in history.");
 
     if (const QDomElement domElem = m_pattern->FindElementById(tool.GetId());
         not domElem.isElement() && tool.IsMandatory())
@@ -444,6 +445,8 @@ auto VPatternRecipe::Step(const VToolRecord &tool, const VContainer &data) -> QD
                 return PointOfIntersectionCircles(tool);
             case Tool::PointOfIntersectionCurves:
                 return PointOfIntersectionCurves(tool);
+            case Tool::CurveLineIntersection:
+                return CurveLineIntersection(tool);
             case Tool::PointFromCircleAndTangent:
                 return PointFromCircleAndTangent(tool);
             case Tool::PointFromArcAndTangent:
@@ -1025,6 +1028,22 @@ auto VPatternRecipe::PointOfIntersectionCurves(const VToolRecord &record) -> QDo
     SetAttribute(step, AttrCurve2, tool->SecondCurveName());
     SetAttribute(step, AttrVCrossPoint, static_cast<int>(tool->GetVCrossPoint()));
     SetAttribute(step, AttrHCrossPoint, static_cast<int>(tool->GetHCrossPoint()));
+
+    return step;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPatternRecipe::CurveLineIntersection(const VToolRecord &record) -> QDomElement
+{
+    auto *tool = GetPatternTool<VToolCurveLineIntersection>(record.GetId());
+
+    QDomElement step = createElement(TagStep);
+
+    ToolAttributes(step, tool);
+    SetAttribute(step, AttrP1Line, tool->FirstPointName());
+    SetAttribute(step, AttrP2Line, tool->SecondPointName());
+    SetAttribute(step, AttrCurve, tool->CurveName());
+    SetAttribute(step, AttrSolution, tool->GetSolution());
 
     return step;
 }

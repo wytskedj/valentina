@@ -154,6 +154,7 @@ inline auto VValentinaShortcutManager::DefaultShortcuts() -> QList<VSShortcut>
         upgraded(VShortcutAction::ToolPointOfIntersectionArcs, chord(Qt::Key_X, Qt::ShiftModifier), unbound),
         {VShortcutAction::ToolPointOfIntersectionCircles, {}, {}},
         upgraded(VShortcutAction::ToolPointOfIntersectionCurves, chord(Qt::Key_X, Qt::ControlModifier), unbound),
+        {VShortcutAction::ToolCurveLineIntersection, {}, {}},
         upgraded(VShortcutAction::ToolPointFromCircleAndTangent, chord(Qt::Key_T, Qt::ShiftModifier), unbound),
         upgraded(VShortcutAction::ToolPointFromArcAndTangent, chord(Qt::Key_T), unbound),
         upgraded(VShortcutAction::ToolArcWithLength, chord(Qt::Key_A, Qt::ShiftModifier), unbound),

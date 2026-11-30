@@ -106,6 +106,7 @@ enum class VShortcutAction : quint8
     ToolPointOfIntersectionArcs,
     ToolPointOfIntersectionCircles,
     ToolPointOfIntersectionCurves,
+    ToolCurveLineIntersection,
     ToolPointFromCircleAndTangent,
     ToolPointFromArcAndTangent,
     ToolArcWithLength,

@@ -277,6 +277,7 @@ enum class Tool : ToolVisHolderType
     EllipticalArcWithLength,
     ParallelCurve,
     GraduatedCurve,
+    CurveLineIntersection,
     LAST_ONE_DO_NOT_USE // add new stuffs above this, this constant must be last and never used
 };
 
@@ -344,6 +345,7 @@ enum class Vis : ToolVisHolderType
     ToolParallelCurve,
     ToolGraduatedCurve,
     ToolInsertNode,
+    ToolCurveLineIntersection,
     LAST_ONE_DO_NOT_USE // add new stuffs above this, this constant must be last and never used
 };
 

@@ -55,6 +55,9 @@ private slots:
 
     void TestCurveIntersectAxis_data();
     void TestCurveIntersectAxis();
+
+    void TestCurveLineIntersection_data();
+    void TestCurveLineIntersection();
 };
 
 #endif // TST_FINDPOINT_H

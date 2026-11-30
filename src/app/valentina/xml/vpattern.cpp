@@ -90,6 +90,7 @@
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersection.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectionarcs.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectioncircles.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolcurvelineintersection.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectioncurves.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtooltriangle.h"
 #include "../vtools/tools/drawTools/vtoolline.h"
@@ -1580,7 +1581,8 @@ void VPattern::ParsePointElement(VMainGraphicsScene *scene, QDomElement &domElem
                                      VToolTrueDarts::ToolType,                  /*21*/
                                      VToolPointOfIntersectionCurves::ToolType,  /*22*/
                                      VToolPin::ToolType,                        /*23*/
-                                     VToolPlaceLabel::ToolType});               /*24*/
+                                     VToolPlaceLabel::ToolType,                 /*24*/
+                                     VToolCurveLineIntersection::ToolType});    /*25*/
     switch (points.indexOf(type))
     {
         case 0: // VToolBasePoint::ToolType
@@ -1657,6 +1659,9 @@ void VPattern::ParsePointElement(VMainGraphicsScene *scene, QDomElement &domElem
             break;
         case 24: // VToolPlaceLabel::ToolType
             ParsePlaceLabel(domElement, parse);
+            break;
+        case 25: // VToolCurveLineIntersection::ToolType
+            ParseToolCurveLineIntersection(scene, domElement, parse);
             break;
         default:
             throw VException(tr("Unknown point type '%1'.").arg(type));
@@ -2816,6 +2821,44 @@ void VPattern::ParseToolPointOfIntersectionCurves(VMainGraphicsScene *scene, QDo
     catch (const VExceptionBadId &e)
     {
         VExceptionObjectError excep(tr("Error creating or updating point of intersection curves"), domElement);
+        excep.AddMoreInformation(e.ErrorMessage());
+        throw excep;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPattern::ParseToolCurveLineIntersection(VMainGraphicsScene *scene, QDomElement &domElement,
+                                              const Document &parse)
+{
+    SCASSERT(scene != nullptr)
+    Q_ASSERT_X(not domElement.isNull(), Q_FUNC_INFO, "domElement is null");
+
+    try
+    {
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_GCC("-Wnoexcept")
+
+        VToolCurveLineIntersectionInitData initData;
+
+        QT_WARNING_POP
+
+        initData.scene = scene;
+        initData.doc = this;
+        initData.data = data;
+        initData.parse = parse;
+        initData.typeCreation = Source::FromFile;
+
+        PointsCommonAttributes(domElement, initData);
+        initData.firstPointId = GetParametrUInt(domElement, AttrP1Line, NULL_ID_STR);
+        initData.secondPointId = GetParametrUInt(domElement, AttrP2Line, NULL_ID_STR);
+        initData.curveId = GetParametrUInt(domElement, AttrCurve, NULL_ID_STR);
+        initData.solution = static_cast<int>(GetParametrUInt(domElement, AttrSolution, QChar('1')));
+
+        VToolCurveLineIntersection::Create(initData);
+    }
+    catch (const VExceptionBadId &e)
+    {
+        VExceptionObjectError excep(tr("Error creating or updating point of intersection curve and line"), domElement);
         excep.AddMoreInformation(e.ErrorMessage());
         throw excep;
     }
@@ -4992,7 +5035,7 @@ void VPattern::DrawToolsCommonAttributes(const QDomElement &domElement, quint32 
 auto VPattern::ActiveDrawBoundingRect() const -> QRectF
 {
     // This check helps to find missed tools in the switch
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Not all tools were used.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Not all tools were used.");
 
     QRectF rec;
 
@@ -5035,6 +5078,7 @@ auto VPattern::ActiveDrawBoundingRect() const -> QRectF
             case Tool::PointOfIntersectionArcs:
             case Tool::PointOfIntersectionCircles:
             case Tool::PointOfIntersectionCurves:
+            case Tool::CurveLineIntersection:
             case Tool::PointFromCircleAndTangent:
             case Tool::PointFromArcAndTangent:
                 rec = ToolBoundingRect<VToolSinglePoint>(rec, tool.GetId());

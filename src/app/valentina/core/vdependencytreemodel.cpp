@@ -77,7 +77,7 @@ auto GetObjectName(vidtype id, const VContainer &patternData, const QString &def
 //---------------------------------------------------------------------------------------------------------------------
 auto IsGeometricTool(Tool toolType) -> bool
 {
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "List of tools changed.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "List of tools changed.");
 
     switch (toolType)
     {
@@ -108,6 +108,7 @@ auto IsGeometricTool(Tool toolType) -> bool
         case Tool::PointOfIntersectionArcs:
         case Tool::PointOfIntersectionCircles:
         case Tool::PointOfIntersectionCurves:
+        case Tool::CurveLineIntersection:
         case Tool::PointFromCircleAndTangent:
         case Tool::PointFromArcAndTangent:
         case Tool::EllipticalArc:
@@ -979,7 +980,7 @@ auto VDependencyTreeModel::GetToolName(vidtype id, const VContainer &patternData
 //---------------------------------------------------------------------------------------------------------------------
 auto VDependencyTreeModel::GetOperationToolName(Tool toolType, const QString &defaultName) const -> QString
 {
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "List of tools changed.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "List of tools changed.");
 
     switch (toolType)
     {
@@ -1005,7 +1006,7 @@ auto VDependencyTreeModel::GetToolToolTip(vidtype id) const -> QString
 {
     const VToolRecord tool = FindToolRecord(id);
 
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "List of tools changed.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "List of tools changed.");
 
     switch (tool.GetToolType())
     {
@@ -1061,6 +1062,8 @@ auto VDependencyTreeModel::GetToolToolTip(vidtype id) const -> QString
             return tr("Point of intersection circles");
         case Tool::PointOfIntersectionCurves:
             return tr("Point of intersection curves");
+        case Tool::CurveLineIntersection:
+            return tr("Point of intersection curve and line");
         case Tool::PointFromCircleAndTangent:
             return tr("Point from circle and tangent");
         case Tool::PointFromArcAndTangent:

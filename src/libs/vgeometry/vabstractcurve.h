@@ -105,6 +105,7 @@ public:
     static auto PathLength(const QVector<QPointF> &path) -> qreal;
 
     static auto CurveIntersectLine(const QVector<QPointF> &points, const QLineF &line) -> QVector<QPointF>;
+    static auto CurveIntersectInfiniteLine(const QVector<QPointF> &points, const QLineF &line) -> QVector<QPointF>;
     static auto CurveIntersectAxis(const QPointF &point, qreal angle, const QVector<QPointF> &curvePoints,
                                    QPointF *intersectionPoint) -> bool;
 
