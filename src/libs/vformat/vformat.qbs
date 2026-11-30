@@ -16,6 +16,7 @@ VLib {
         "vmeasurements.cpp",
         "vlabeltemplate.cpp",
         "vpatternrecipe.cpp",
+        "vsizechart.cpp",
         "vsinglelineoutlinechar.cpp",
         "vsinglelineoutlinechar.h",
         "vwatermark.cpp",
@@ -23,6 +24,7 @@ VLib {
         "vmeasurements.h",
         "vlabeltemplate.h",
         "vpatternrecipe.h",
+        "vsizechart.h",
         "vwatermark.h",
     ]
 

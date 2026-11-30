@@ -60,8 +60,8 @@ class QDomElement;
  */
 
 const QString VPatternConverter::PatternMinVerStr = QStringLiteral("0.1.4");                     // NOLINT
-const QString VPatternConverter::PatternMaxVerStr = QStringLiteral("1.2.1");                     // NOLINT
-const QString VPatternConverter::CurrentSchema = QStringLiteral("://schema/pattern/v1.2.1.xsd"); // NOLINT
+const QString VPatternConverter::PatternMaxVerStr = QStringLiteral("1.2.2");                     // NOLINT
+const QString VPatternConverter::CurrentSchema = QStringLiteral("://schema/pattern/v1.2.2.xsd"); // NOLINT
 
 // VPatternConverter::PatternMinVer; // <== DON'T FORGET TO UPDATE TOO!!!!
 // VPatternConverter::PatternMaxVer; // <== DON'T FORGET TO UPDATE TOO!!!!
@@ -548,7 +548,8 @@ auto VPatternConverter::XSDSchemas() -> QHash<unsigned int, QString>
         std::make_pair(FormatVersion(1, 1, 2), QStringLiteral("://schema/pattern/v1.1.2.xsd")),
         std::make_pair(FormatVersion(1, 1, 3), QStringLiteral("://schema/pattern/v1.1.3.xsd")),
         std::make_pair(FormatVersion(1, 2, 0), QStringLiteral("://schema/pattern/v1.2.0.xsd")),
-        std::make_pair(FormatVersion(1, 2, 1), CurrentSchema)};
+        std::make_pair(FormatVersion(1, 2, 1), QStringLiteral("://schema/pattern/v1.2.1.xsd")),
+        std::make_pair(FormatVersion(1, 2, 2), CurrentSchema)};
 
     return schemas;
 }
@@ -690,9 +691,12 @@ void VPatternConverter::ApplyPatches()
             Q_FALLTHROUGH();
         case FormatVersion(1, 2, 0):
             ToV1_2_1();
-            ValidateXML(CurrentSchema);
             Q_FALLTHROUGH();
         case FormatVersion(1, 2, 1):
+            ToV1_2_2();
+            ValidateXML(CurrentSchema);
+            Q_FALLTHROUGH();
+        case FormatVersion(1, 2, 2):
             break;
         default:
             InvalidVersion(m_ver);
@@ -710,7 +714,7 @@ void VPatternConverter::DowngradeToCurrentMaxVersion()
 auto VPatternConverter::IsReadOnly() const -> bool
 {
     // Check if attribute readOnly was not changed in file format
-    Q_STATIC_ASSERT_X(VPatternConverter::PatternMaxVer == FormatVersion(1, 2, 1), "Check attribute readOnly.");
+    Q_STATIC_ASSERT_X(VPatternConverter::PatternMaxVer == FormatVersion(1, 2, 2), "Check attribute readOnly.");
 
     // Possibly in future attribute readOnly will change position etc.
     // For now position is the same for all supported format versions.
@@ -942,6 +946,19 @@ void VPatternConverter::ToV1_2_1()
 
     // Version 1.2.1 adds piece offset lines; older files have none, nothing to convert.
     SetVersion(QStringLiteral("1.2.1"));
+    Save();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPatternConverter::ToV1_2_2()
+{
+    // TODO. Delete if minimal supported version is 1.2.2
+    Q_STATIC_ASSERT_X(VPatternConverter::PatternMinVer < FormatVersion(1, 2, 2), "Time to refactor the code.");
+
+    // Version 1.2.2 lets a pattern name a size chart file and one of its size columns as its measurement
+    // source. A file from an older version has no source set, and no markup has to change: the converter
+    // only stamps the version.
+    SetVersion(QStringLiteral("1.2.2"));
     Save();
 }
 

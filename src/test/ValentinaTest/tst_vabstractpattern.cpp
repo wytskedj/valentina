@@ -28,18 +28,23 @@
 
 #include "tst_vabstractpattern.h"
 #include "../ifc/xml/vabstractpattern.h"
+#include "../ifc/xml/vdomdocument.h"
+#include "../ifc/xml/vpatternconverter.h"
 #include "../ifc/xml/vpatterngraph.h"
 #include "../vgeometry/vpointf.h"
 #include "../vgeometry/vspline.h"
 #include "../vgeometry/vsplinepath.h"
 #include "../vgeometry/vsplinepoint.h"
+#include "../vmisc/literals.h"
 #include "../vmisc/vabstractvalapplication.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
 #include "../vtools/undocommands/renameobject.h"
 
 #include <QElapsedTimer>
+#include <QFile>
 #include <QThreadPool>
+#include <QTemporaryFile>
 #include <QtTest>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 4, 0)
@@ -564,4 +569,50 @@ void TST_VAbstractPattern::ConvertedSplinePathGetsNewAttributes()
     QVERIFY(children.at(1).toElement().attribute(u"length1"_s).toDouble() > 0);
     QVERIFY(children.at(1).toElement().attribute(u"length2"_s).toDouble() > 0);
     QVERIFY(children.at(2).toElement().attribute(u"length1"_s).toDouble() > 0);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::SizeChartSourceRoundTrip()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    // Start from a pattern the current schema accepts, then let the writer add the chart source.
+    const QString content = QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=\"\"/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details/></draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+
+    doc.SetSizeChartPath(u"charts/sizes.vszc"_s);
+    doc.SetSizeChartColumn(u"40"_s);
+
+    // Save next to the loaded file: on Windows the loader still holds the original path.
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    VPatternConverter converter(savedName);
+    QCOMPARE(converter.GetFormatVersionStr(), VPatternConverter::PatternMaxVerStr);
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(converter.Convert());
+    QCOMPARE(reloaded.SizeChartPath(), u"charts/sizes.vszc"_s);
+    QCOMPARE(reloaded.SizeChartColumn(), u"40"_s);
+
+    // A pattern that never picked a chart reads as "no source", not as a stale one.
+    reloaded.SetSizeChartPath(QString());
+    reloaded.SetSizeChartColumn(QString());
+    QCOMPARE(reloaded.SizeChartPath(), QString());
+    QCOMPARE(reloaded.SizeChartColumn(), QString());
 }

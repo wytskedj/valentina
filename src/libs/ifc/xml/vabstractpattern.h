@@ -176,6 +176,14 @@ public:
     auto MPath() const -> QString;
     void SetMPath(const QString &path);
 
+    /** @brief SizeChartPath path to the size chart file this pattern takes its measurements from. */
+    auto SizeChartPath() const -> QString;
+    void SetSizeChartPath(const QString &path);
+
+    /** @brief SizeChartColumn the size header of the chart whose values the pattern uses. */
+    auto SizeChartColumn() const -> QString;
+    void SetSizeChartColumn(const QString &column);
+
     auto SiblingNodeId(const quint32 &nodeId) const -> quint32;
 
     auto GetDescription() const -> QString;
@@ -395,6 +403,8 @@ public:
     static const QString AttrDimensionA;
     static const QString AttrDimensionB;
     static const QString AttrDimensionC;
+    static const QString AttrSizeChartPath;
+    static const QString AttrSizeChartColumn;
     static const QString AttrMirrorLineP1;
     static const QString AttrMirrorLineP2;
     static const QString AttrMirrorLineVisible;
@@ -491,6 +501,8 @@ protected:
     QString m_labelDateFormat{};
     QString m_patternName{};
     QString m_MPath{};
+    QString m_sizeChartPath{};
+    QString m_sizeChartColumn{};
     QString m_watermarkPath{};
     QString m_companyName{};
 
@@ -522,6 +534,8 @@ protected:
     auto ReadLabelDateFormat() const -> QString;
     auto ReadPatternName() const -> QString;
     auto ReadMPath() const -> QString;
+    auto ReadSizeChartPath() const -> QString;
+    auto ReadSizeChartColumn() const -> QString;
     auto ReadWatermarkPath() const -> QString;
     auto ReadCompanyName() const -> QString;
 

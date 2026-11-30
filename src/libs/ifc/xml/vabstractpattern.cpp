@@ -174,6 +174,8 @@ const QString VAbstractPattern::AttrImageId = QStringLiteral("imageId");
 const QString VAbstractPattern::AttrDimensionA = QStringLiteral("dimensionA");
 const QString VAbstractPattern::AttrDimensionB = QStringLiteral("dimensionB");
 const QString VAbstractPattern::AttrDimensionC = QStringLiteral("dimensionC");
+const QString VAbstractPattern::AttrSizeChartPath = QStringLiteral("sizeChartPath");
+const QString VAbstractPattern::AttrSizeChartColumn = QStringLiteral("sizeChartColumn");
 const QString VAbstractPattern::AttrMirrorLineP1 = QStringLiteral("p1");
 const QString VAbstractPattern::AttrMirrorLineP2 = QStringLiteral("p2");
 const QString VAbstractPattern::AttrMirrorLineVisible = QStringLiteral("visible");
@@ -484,6 +486,8 @@ void VAbstractPattern::setXMLContent(const QString &fileName)
     m_labelDateFormat = ReadLabelDateFormat();
     m_patternName = ReadPatternName();
     m_MPath = ReadMPath();
+    m_sizeChartPath = ReadSizeChartPath();
+    m_sizeChartColumn = ReadSizeChartColumn();
     m_watermarkPath = ReadWatermarkPath();
     m_companyName = ReadCompanyName();
     m_units = ReadUnits();
@@ -498,6 +502,8 @@ void VAbstractPattern::Clear()
     m_labelDateFormat.clear();
     m_patternName.clear();
     m_MPath.clear();
+    m_sizeChartPath.clear();
+    m_sizeChartColumn.clear();
     m_watermarkPath.clear();
     m_companyName.clear();
     m_units = Unit::LAST_UNIT_DO_NOT_USE;
@@ -852,6 +858,54 @@ void VAbstractPattern::SetMPath(const QString &path)
     else
     {
         qDebug() << "Can't save path to measurements" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::SizeChartPath() const -> QString
+{
+    return m_sizeChartPath;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetSizeChartPath(const QString &path)
+{
+    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        SetAttributeOrRemoveIf<QString>(domElement, AttrSizeChartPath, path, [](const QString &value)
+                                        { return value.isEmpty(); });
+        m_sizeChartPath = path;
+        SetPatternWasChanged(true);
+        modified = true;
+        emit patternChanged(false);
+    }
+    else
+    {
+        qDebug() << "Can't save path to the size chart" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::SizeChartColumn() const -> QString
+{
+    return m_sizeChartColumn;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetSizeChartColumn(const QString &column)
+{
+    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        SetAttributeOrRemoveIf<QString>(domElement, AttrSizeChartColumn, column, [](const QString &value)
+                                        { return value.isEmpty(); });
+        m_sizeChartColumn = column;
+        SetPatternWasChanged(true);
+        modified = true;
+        emit patternChanged(false);
+    }
+    else
+    {
+        qDebug() << "Can't save the size chart column" << Q_FUNC_INFO;
     }
 }
 
@@ -2795,6 +2849,28 @@ auto VAbstractPattern::ReadMPath() const -> QString
     if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
     {
         return domElement.attribute(AttrPath);
+    }
+
+    return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::ReadSizeChartPath() const -> QString
+{
+    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        return domElement.attribute(AttrSizeChartPath);
+    }
+
+    return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::ReadSizeChartColumn() const -> QString
+{
+    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        return domElement.attribute(AttrSizeChartColumn);
     }
 
     return {};

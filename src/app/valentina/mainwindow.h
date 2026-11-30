@@ -45,6 +45,7 @@ class MainWindow;
 
 class VToolOptionsPropertyBrowser;
 class VMeasurements;
+class VSizeChart;
 class QFileSystemWatcher;
 class QLabel;
 class DialogIncrements;
@@ -249,6 +250,7 @@ private slots:
     void ConnectMeasurements();
     void UnloadMeasurements();
     void ShowMeasurements();
+    void LoadSizeChart();
     void MeasurementsChanged(const QString &path);
     void SyncMeasurements();
     void MeasurementsSyncTimerTimeout();
@@ -385,6 +387,9 @@ private:
 
     QMultiHash<VShortcutAction, QAction *> m_shortcutActions{};
 
+    /** @brief m_actionLoadSizeChart menu entry that makes a size chart column the pattern measurements. */
+    QAction *m_actionLoadSizeChart{nullptr};
+
     void InitDimensionControls();
     void InitDimensionGradation(int index, const MeasurementDimension_p &dimension, const QPointer<QComboBox> &control);
     static void InitDimensionXGradation(const QVector<qreal> &bases, const DimesionLabels &labels,
@@ -464,6 +469,9 @@ private:
                             bool rebuildGradation = true) -> bool;
 
     void ReadMeasurements(qreal baseA, qreal baseB, qreal baseC, bool rebuildGradation = true);
+
+    auto LoadSizeChartFile(const QString &chartPath, QString *error) -> QSharedPointer<VSizeChart>;
+    auto ApplySizeChart(const QString &chartPath, const QString &column, QString *error) -> bool;
 
     void ReopenFilesAfterCrash(QStringList &args);
     auto DoExport(const VCommandLinePtr &expParams) -> bool;
