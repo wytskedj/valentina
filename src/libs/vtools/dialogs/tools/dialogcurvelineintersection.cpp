@@ -252,12 +252,9 @@ void DialogCurveLineIntersection::ChosenObject(quint32 id, const SceneObject &ty
             UpdateSolutions();
             prepare = true;
 
-            if (not VAbstractValApplication::VApp()->Settings()->IsInteractiveTools())
-            {
-                vis->SetMode(Mode::Show);
-                emit ToolTip(QString());
-                show();
-            }
+            // The third pick completes the tool. Create the point right here, the same way
+            // DialogPointOfIntersectionCurves does, instead of asking the user to press OK.
+            DialogAccepted();
         }
     }
 }
