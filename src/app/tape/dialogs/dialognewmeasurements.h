@@ -43,9 +43,20 @@ class DialogNewMeasurements : public QDialog
     Q_OBJECT // NOLINT
 
 public:
+    /** What File > New creates. A size chart is a document of its own, not a measurement type:
+     *  MeasurementsType is answered by grading and by the measurement readers, and neither can
+     *  handle a chart. Keeping the two apart lets Type() mean exactly what it meant before. */
+    enum class Document
+    {
+        Individual,
+        Multisize,
+        SizeChart
+    };
+
     explicit DialogNewMeasurements(QWidget *parent = nullptr);
     ~DialogNewMeasurements() override;
 
+    auto SelectedDocument() const -> Document;
     auto Type() const -> MeasurementsType;
     auto MUnit() const -> Unit;
 
@@ -61,6 +72,7 @@ private:
 
     void InitMTypes();
     void InitUnits();
+    void UpdateUnitState();
 };
 
 #endif // DIALOGNEWMEASUREMENTS_H

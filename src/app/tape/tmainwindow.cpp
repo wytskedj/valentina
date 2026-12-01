@@ -627,6 +627,14 @@ void TMainWindow::FileNew()
         return;
     }
 
+    // A size chart is a document of its own, so File > New is a way into the chart editor and not
+    // only File > Size chart editor. This window keeps the document it has: nothing is reset here.
+    if (measurements.SelectedDocument() == DialogNewMeasurements::Document::SizeChart)
+    {
+        OpenSizeChartEditor();
+        return;
+    }
+
     m_mUnit = measurements.MUnit();
     m_pUnit = m_mUnit;
     m_mType = measurements.Type();
