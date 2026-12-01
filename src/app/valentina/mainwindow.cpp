@@ -71,10 +71,12 @@
 #include "../ifc/xml/utils.h"
 #include "../ifc/xml/vbackgroundpatternimage.h"
 #include "../ifc/xml/vpatternconverter.h"
+#include "../ifc/xml/vsizechartconverter.h"
 #include "../ifc/xml/vvitconverter.h"
 #include "../ifc/xml/vvstconverter.h"
 #include "../vformat/vmeasurements.h"
 #include "../vformat/vpatternrecipe.h"
+#include "../vformat/vsizechart.h"
 #include "../vganalytics/vganalytics.h"
 #include "../vlayout/dialogs/dialoglayoutscale.h"
 #include "../vlayout/dialogs/watermarkwindow.h"
@@ -2508,14 +2510,143 @@ void MainWindow::ConnectMeasurements()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::LoadSizeChartFile(const QString &chartPath, QString *error) -> QSharedPointer<VSizeChart>
+{
+    try
+    {
+        QScopedPointer<VSizeChartConverter> const converter(new VSizeChartConverter(chartPath));
+
+        auto chart = QSharedPointer<VSizeChart>::create();
+        chart->setXMLContent(converter->Convert());
+        return chart;
+    }
+    catch (const VException &e)
+    {
+        if (error != nullptr)
+        {
+            *error = e.ErrorMessage();
+        }
+        return nullptr;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::ApplySizeChart(const QString &chartPath, const QString &column, QString *error) -> bool
+{
+    QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, error);
+    if (chart.isNull())
+    {
+        return false;
+    }
+
+    const QStringList sizes = chart->Sizes();
+    if (sizes.isEmpty())
+    {
+        if (error != nullptr)
+        {
+            *error = tr("The size chart '%1' has no size columns.").arg(QFileInfo(chartPath).fileName());
+        }
+        return false;
+    }
+
+    QString chosen = column;
+    if (not sizes.contains(chosen))
+    {
+        chosen = sizes.first();
+    }
+
+    pattern->ClearVariables({VarType::Measurement, VarType::MeasurementSeparator});
+
+    if (not chart->ApplyColumn(pattern, chosen, error))
+    {
+        return false;
+    }
+
+    return true;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::LoadSizeChart()
+{
+    QString chartPath = QFileDialog::getOpenFileName(
+        this,
+        tr("Open size chart"),
+        QFileInfo(VAbstractValApplication::VApp()->GetPatternPath()).absolutePath(),
+        tr("Size charts") + " (*.vszc);;"_L1 + tr("All files") + " (*.*)"_L1,
+        nullptr,
+        VAbstractApplication::VApp()->NativeFileDialog());
+
+    if (chartPath.isEmpty())
+    {
+        return;
+    }
+
+    QString error;
+    QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, &error);
+    if (chart.isNull())
+    {
+        qCCritical(vMainWindow, "%s", qUtf8Printable(error));
+        QMessageBox::critical(this, tr("Size chart"), error);
+        return;
+    }
+
+    const QStringList sizes = chart->Sizes();
+    if (sizes.isEmpty())
+    {
+        QMessageBox::critical(this, tr("Size chart"),
+                              tr("The size chart '%1' has no size columns.").arg(QFileInfo(chartPath).fileName()));
+        return;
+    }
+
+    bool ok = false;
+    const QString column = QInputDialog::getItem(this, tr("Size chart column"),
+                                                 tr("Use the values of the size:"), sizes, 0, false, &ok);
+
+    if (not ok || column.isEmpty())
+    {
+        return;
+    }
+
+    if (not chart->ApplyColumn(pattern, column, &error))
+    {
+        pattern->ClearVariables({VarType::Measurement, VarType::MeasurementSeparator});
+        qCCritical(vMainWindow, "%s", qUtf8Printable(error));
+        QMessageBox::critical(this, tr("Size chart"), error);
+        return;
+    }
+
+    const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+    if (not doc->SizeChartPath().isEmpty())
+    {
+        m_watcher->removePath(AbsoluteMPath(patternPath, doc->SizeChartPath()));
+    }
+
+    doc->SetSizeChartPath(RelativeMPath(patternPath, chartPath));
+    doc->SetSizeChartColumn(column);
+    m_watcher->addPath(chartPath);
+
+    PatternChangesWereSaved(false);
+    statusBar()->showMessage(tr("Size chart '%1' loaded, size %2").arg(QFileInfo(chartPath).fileName(), column),
+                             5000);
+    doc->LiteParseTree(Document::FullLiteParse);
+    UpdateWindowTitle();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 void MainWindow::UnloadMeasurements()
 {
-    if (doc->MPath().isEmpty())
+    if (doc->MPath().isEmpty() && doc->SizeChartPath().isEmpty())
     {
         ui->actionUnloadMeasurements->setDisabled(true);
         return;
     }
 
+    if (not doc->SizeChartPath().isEmpty())
+    {
+        m_watcher->removePath(AbsoluteMPath(VAbstractValApplication::VApp()->GetPatternPath(), doc->SizeChartPath()));
+    }
+
+    m_actionLoadSizeChart->setEnabled(true);
     if (doc->ListMeasurements().isEmpty())
     {
         m_watcher->removePath(AbsoluteMPath(VAbstractValApplication::VApp()->GetPatternPath(), doc->MPath()));
@@ -2553,6 +2684,8 @@ void MainWindow::UnloadMeasurements()
         }
 
         doc->SetMPath(QString());
+        doc->SetSizeChartPath(QString());
+        doc->SetSizeChartColumn(QString());
         emit doc->UpdatePatternLabel();
         PatternChangesWereSaved(false);
         ui->actionEditCurrent->setEnabled(false);
@@ -5344,6 +5477,7 @@ void MainWindow::SetEnableWidgets(bool enable)
     ui->actionBoundaryTogetherWithNotches->setEnabled(enableOnDetailsStage);
     ui->actionConnectMeasurements->setEnabled(enableOnDesignStage);
     ui->actionUnloadMeasurements->setEnabled(enableOnDesignStage);
+    m_actionLoadSizeChart->setEnabled(enableOnDesignStage);
     ui->actionPreviousPatternPiece->setEnabled(enableOnDrawStage);
     ui->actionNextPatternPiece->setEnabled(enableOnDrawStage);
     ui->actionAddBackgroundImage->setEnabled(enableOnDrawStage);
@@ -6929,6 +7063,18 @@ void MainWindow::CreateActions()
     connect(ui->actionConnectMeasurements, &QAction::triggered, this, &MainWindow::ConnectMeasurements);
     connect(ui->actionOpenTape, &QAction::triggered, this, &MainWindow::ActionOpenTape_triggered);
     connect(ui->actionEditCurrent, &QAction::triggered, this, &MainWindow::ShowMeasurements);
+
+    // A pattern can take its measurements from a brand's size chart instead of a measurement file. The
+    // entry sits next to the measurement actions, which is where a patternmaker looks for a source.
+    m_actionLoadSizeChart = new QAction(tr("Load size &chart..."), this);
+    m_actionLoadSizeChart->setObjectName(QStringLiteral("actionLoadSizeChart"));
+    m_actionLoadSizeChart->setStatusTip(tr("Use one column of a size chart as the pattern measurements"));
+    connect(m_actionLoadSizeChart, &QAction::triggered, this, &MainWindow::LoadSizeChart);
+    if (ui->menuMeasurements != nullptr)
+    {
+        ui->menuMeasurements->insertAction(ui->actionUnloadMeasurements, m_actionLoadSizeChart);
+        ui->menuMeasurements->insertSeparator(ui->actionUnloadMeasurements);
+    }
     connect(ui->actionExportAs, &QAction::triggered, this, &MainWindow::ExportLayoutAs);
     connect(ui->actionPrintPreview, &QAction::triggered, this, &MainWindow::PrintPreviewOrigin);
     connect(ui->actionPrintPreviewTiled, &QAction::triggered, this, &MainWindow::PrintPreviewTiled);
@@ -7273,6 +7419,25 @@ auto MainWindow::LoadPattern(QString fileName, const QString &customMeasureFile)
             ui->actionUnloadMeasurements->setEnabled(true);
             m_watcher->addPath(fixedMPath);
             ui->actionEditCurrent->setEnabled(true);
+        }
+
+        // The pattern can take its measurements from a size chart column instead of a measurement file.
+        // A missing or unreadable chart must not stop the pattern from opening: the pattern keeps its
+        // formulas, and the source can be set again from the Measurements menu.
+        if (const QString sizeChartPath = doc->SizeChartPath(); not sizeChartPath.isEmpty())
+        {
+            const QString chartPath = AbsoluteMPath(fileName, sizeChartPath);
+            QString sizeChartError;
+            if (ApplySizeChart(chartPath, doc->SizeChartColumn(), &sizeChartError))
+            {
+                m_watcher->addPath(chartPath);
+                ui->actionUnloadMeasurements->setEnabled(true);
+            }
+            else
+            {
+                qCWarning(vMainWindow, "%s",
+                          qUtf8Printable(tr("The size chart '%1' could not be used: %2").arg(chartPath, sizeChartError)));
+            }
         }
 
         if (VAbstractValApplication::VApp()->GetMeasurementsType() == MeasurementsType::Unknown)

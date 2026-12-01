@@ -56,6 +56,7 @@
 #include <QDirIterator>
 #include <QEvent>
 #include <QFileOpenEvent>
+#include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFuture>
 #include <QStandardPaths>
@@ -1235,6 +1236,19 @@ auto MApplication::StartWithMeasurementFiles(QCommandLineParser &parser) -> bool
                         dimensionBValue, dimensionCValue, unit](const auto &arg)
                        {
                            this->NewMainTapeWindow();
+
+                           // A size chart is not a measurement file: it opens the chart editor instead of
+                           // the measurement tabs.
+                           if (QFileInfo(arg).suffix().compare(QStringLiteral("vszc"), Qt::CaseInsensitive) == 0)
+                           {
+                               if (not this->MainTapeWindow()->OpenSizeChart(arg))
+                               {
+                                   delete this->MainTapeWindow();
+                                   return !m_testMode;
+                               }
+                               return true;
+                           }
+
                            if (not this->MainTapeWindow()->LoadFile(arg))
                            {
                                delete this->MainTapeWindow();

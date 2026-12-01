@@ -163,6 +163,8 @@ VToolApp {
             "dialogtapepreferences.ui",
             "configpages/tapepreferencesconfigurationpage.ui",
             "dialogsetupmultisize.ui",
+            "dialogsizechart.cpp",
+            "dialogsizechart.h",
         ]
     }
 
