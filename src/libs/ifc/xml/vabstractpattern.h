@@ -184,6 +184,14 @@ public:
     auto SizeChartColumn() const -> QString;
     void SetSizeChartColumn(const QString &column);
 
+    /** @brief GradedSizes the size chart columns the graded-size view stacks, space separated. */
+    auto GradedSizes() const -> QStringList;
+    void SetGradedSizes(const QStringList &sizes);
+
+    /** @brief GradedAnchorId record id of the point every graded size is lined up on. Zero means unset. */
+    auto GradedAnchorId() const -> quint32;
+    void SetGradedAnchorId(quint32 id);
+
     auto SiblingNodeId(const quint32 &nodeId) const -> quint32;
 
     auto GetDescription() const -> QString;
@@ -405,6 +413,8 @@ public:
     static const QString AttrDimensionC;
     static const QString AttrSizeChartPath;
     static const QString AttrSizeChartColumn;
+    static const QString AttrGradedSizes;
+    static const QString AttrGradedAnchor;
     static const QString AttrMirrorLineP1;
     static const QString AttrMirrorLineP2;
     static const QString AttrMirrorLineVisible;
@@ -503,6 +513,8 @@ protected:
     QString m_MPath{};
     QString m_sizeChartPath{};
     QString m_sizeChartColumn{};
+    QStringList m_gradedSizes{};
+    quint32 m_gradedAnchorId{0};
     QString m_watermarkPath{};
     QString m_companyName{};
 
@@ -536,6 +548,8 @@ protected:
     auto ReadMPath() const -> QString;
     auto ReadSizeChartPath() const -> QString;
     auto ReadSizeChartColumn() const -> QString;
+    auto ReadGradedSizes() const -> QStringList;
+    auto ReadGradedAnchorId() const -> quint32;
     auto ReadWatermarkPath() const -> QString;
     auto ReadCompanyName() const -> QString;
 

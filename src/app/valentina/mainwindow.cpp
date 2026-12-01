@@ -33,6 +33,7 @@
 #include <QPointer>
 #include <QDesktopServices>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -42,6 +43,8 @@
 #include <QGlobalStatic>
 #include <QImageReader>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QProcess>
 #include <QProgressBar>
@@ -78,6 +81,9 @@
 #include "../vformat/vpatternrecipe.h"
 #include "../vformat/vsizechart.h"
 #include "../vganalytics/vganalytics.h"
+#include "graded/vgradedgeometry.h"
+#include "graded/vgradedsizesengine.h"
+#include "graded/vgradedsizesview.h"
 #include "../vlayout/dialogs/dialoglayoutscale.h"
 #include "../vlayout/dialogs/watermarkwindow.h"
 #include "../vlayout/vlayoutexporter.h"
@@ -2630,6 +2636,113 @@ void MainWindow::LoadSizeChart()
                              5000);
     doc->LiteParseTree(Document::FullLiteParse);
     UpdateWindowTitle();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::GradedSizes()
+{
+    if (not m_guiEnabled || doc == nullptr || pattern == nullptr)
+    {
+        return;
+    }
+
+    const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+    const QString chartPath = AbsoluteMPath(patternPath, doc->SizeChartPath());
+    if (chartPath.isEmpty())
+    {
+        QMessageBox::information(this, tr("Graded sizes"),
+                                 tr("This pattern has no size chart. Load one from the Measurements menu first."));
+        return;
+    }
+
+    QString error;
+    QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, &error);
+    if (chart.isNull())
+    {
+        qCCritical(vMainWindow, "%s", qUtf8Printable(error));
+        QMessageBox::critical(this, tr("Graded sizes"), error);
+        return;
+    }
+
+    if (chart->Sizes().size() < 2)
+    {
+        QMessageBox::information(this, tr("Graded sizes"),
+                                 tr("The size chart '%1' needs at least two size columns to stack sizes.")
+                                     .arg(QFileInfo(chartPath).fileName()));
+        return;
+    }
+
+    VGradedSizesView dialog(doc, pattern, chart, patternPath, this);
+    dialog.exec();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::RunGradedSizeHelper()
+{
+    const QString outputPath = VGradedGeometry::EnvValue(VGradedGeometry::EnvOutput());
+    const QString size = VGradedGeometry::EnvValue(VGradedGeometry::EnvSize());
+
+    bool anchorOk = false;
+    const quint32 anchorId = VGradedGeometry::EnvValue(VGradedGeometry::EnvAnchor()).toUInt(&anchorOk);
+
+    auto Fail = [&outputPath](const QString &message)
+    {
+        QJsonObject json;
+        json.insert(QStringLiteral("error"), message);
+
+        QFile file(outputPath);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        {
+            file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));
+            file.close();
+        }
+
+        qCCritical(vMainWindow, "%s", qUtf8Printable(message));
+        QCoreApplication::exit(V_EX_DATAERR);
+    };
+
+    if (size.isEmpty() || not anchorOk || anchorId == 0)
+    {
+        Fail(tr("The graded size request is incomplete."));
+        return;
+    }
+
+    const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+    if (doc->SizeChartPath().isEmpty())
+    {
+        Fail(tr("The pattern has no size chart."));
+        return;
+    }
+
+    // The document opened on the column stored in the pattern. This run needs another one, so the column
+    // is swapped in here, in a process whose document is thrown away once the geometry is written.
+    QString error;
+    if (not ApplySizeChart(AbsoluteMPath(patternPath, doc->SizeChartPath()), size, &error))
+    {
+        Fail(error);
+        return;
+    }
+
+    doc->LiteParseTree(Document::FullLiteParse);
+
+    const QJsonObject json = VGradedSizes::GeometryForCurrentSize(doc, pattern, size, anchorId, &error);
+    if (not error.isEmpty())
+    {
+        Fail(error);
+        return;
+    }
+
+    QFile file(outputPath);
+    if (not file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    {
+        Fail(tr("The geometry file '%1' could not be written.").arg(outputPath));
+        return;
+    }
+
+    file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));
+    file.close();
+
+    QCoreApplication::exit(V_EX_OK);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -5478,6 +5591,10 @@ void MainWindow::SetEnableWidgets(bool enable)
     ui->actionConnectMeasurements->setEnabled(enableOnDesignStage);
     ui->actionUnloadMeasurements->setEnabled(enableOnDesignStage);
     m_actionLoadSizeChart->setEnabled(enableOnDesignStage);
+    if (m_actionGradedSizes != nullptr)
+    {
+        m_actionGradedSizes->setEnabled(enableOnDetailsStage && not doc->SizeChartPath().isEmpty());
+    }
     ui->actionPreviousPatternPiece->setEnabled(enableOnDrawStage);
     ui->actionNextPatternPiece->setEnabled(enableOnDrawStage);
     ui->actionAddBackgroundImage->setEnabled(enableOnDrawStage);
@@ -7075,6 +7192,18 @@ void MainWindow::CreateActions()
         ui->menuMeasurements->insertAction(ui->actionUnloadMeasurements, m_actionLoadSizeChart);
         ui->menuMeasurements->insertSeparator(ui->actionUnloadMeasurements);
     }
+
+    // The graded stack is a details function: it draws the piece outline and its seam allowance, exactly
+    // what the Details stage shows, for the sizes of the loaded chart.
+    m_actionGradedSizes = new QAction(tr("&Graded sizes..."), this);
+    m_actionGradedSizes->setObjectName(QStringLiteral("actionGradedSizes"));
+    m_actionGradedSizes->setStatusTip(tr("Stack the pieces of several size chart columns on one point"));
+    connect(m_actionGradedSizes, &QAction::triggered, this, &MainWindow::GradedSizes);
+    if (ui->menuPatternPiece != nullptr)
+    {
+        ui->menuPatternPiece->insertAction(ui->actionShowMainPath, m_actionGradedSizes);
+        ui->menuPatternPiece->insertSeparator(ui->actionShowMainPath);
+    }
     connect(ui->actionExportAs, &QAction::triggered, this, &MainWindow::ExportLayoutAs);
     connect(ui->actionPrintPreview, &QAction::triggered, this, &MainWindow::PrintPreviewOrigin);
     connect(ui->actionPrintPreviewTiled, &QAction::triggered, this, &MainWindow::PrintPreviewTiled);
@@ -7510,6 +7639,14 @@ auto MainWindow::LoadPattern(QString fileName, const QString &customMeasureFile)
 
         VAbstractValApplication::VApp()->setOpeningPattern(); // End opening file
         m_statusLabel->setText(QString());
+
+        // A graded-size helper run opens the pattern the way a person would, then serves the one size it
+        // was asked for and ends the process. Nothing it does reaches the document someone has open.
+        if (not VGradedGeometry::EnvValue(VGradedGeometry::EnvOutput()).isEmpty())
+        {
+            RunGradedSizeHelper();
+        }
+
         return true;
     }
 

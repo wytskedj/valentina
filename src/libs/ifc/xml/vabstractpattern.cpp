@@ -176,6 +176,8 @@ const QString VAbstractPattern::AttrDimensionB = QStringLiteral("dimensionB");
 const QString VAbstractPattern::AttrDimensionC = QStringLiteral("dimensionC");
 const QString VAbstractPattern::AttrSizeChartPath = QStringLiteral("sizeChartPath");
 const QString VAbstractPattern::AttrSizeChartColumn = QStringLiteral("sizeChartColumn");
+const QString VAbstractPattern::AttrGradedSizes = QStringLiteral("gradedSizes");
+const QString VAbstractPattern::AttrGradedAnchor = QStringLiteral("gradedAnchor");
 const QString VAbstractPattern::AttrMirrorLineP1 = QStringLiteral("p1");
 const QString VAbstractPattern::AttrMirrorLineP2 = QStringLiteral("p2");
 const QString VAbstractPattern::AttrMirrorLineVisible = QStringLiteral("visible");
@@ -488,6 +490,8 @@ void VAbstractPattern::setXMLContent(const QString &fileName)
     m_MPath = ReadMPath();
     m_sizeChartPath = ReadSizeChartPath();
     m_sizeChartColumn = ReadSizeChartColumn();
+    m_gradedSizes = ReadGradedSizes();
+    m_gradedAnchorId = ReadGradedAnchorId();
     m_watermarkPath = ReadWatermarkPath();
     m_companyName = ReadCompanyName();
     m_units = ReadUnits();
@@ -504,6 +508,8 @@ void VAbstractPattern::Clear()
     m_MPath.clear();
     m_sizeChartPath.clear();
     m_sizeChartColumn.clear();
+    m_gradedSizes.clear();
+    m_gradedAnchorId = 0;
     m_watermarkPath.clear();
     m_companyName.clear();
     m_units = Unit::LAST_UNIT_DO_NOT_USE;
@@ -906,6 +912,55 @@ void VAbstractPattern::SetSizeChartColumn(const QString &column)
     else
     {
         qDebug() << "Can't save the size chart column" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::GradedSizes() const -> QStringList
+{
+    return m_gradedSizes;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetGradedSizes(const QStringList &sizes)
+{
+    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        SetAttributeOrRemoveIf<QString>(domElement, AttrGradedSizes, sizes.join(' '),
+                                        [](const QString &value) { return value.simplified().isEmpty(); });
+        m_gradedSizes = sizes;
+        SetPatternWasChanged(true);
+        modified = true;
+        emit patternChanged(false);
+    }
+    else
+    {
+        qDebug() << "Can't save the graded sizes" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::GradedAnchorId() const -> quint32
+{
+    return m_gradedAnchorId;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetGradedAnchorId(quint32 id)
+{
+    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        SetAttributeOrRemoveIf<QString>(domElement, AttrGradedAnchor,
+                                        id == 0 ? QString() : QString::number(id),
+                                        [](const QString &value) { return value.isEmpty(); });
+        m_gradedAnchorId = id;
+        SetPatternWasChanged(true);
+        modified = true;
+        emit patternChanged(false);
+    }
+    else
+    {
+        qDebug() << "Can't save the graded anchor" << Q_FUNC_INFO;
     }
 }
 
@@ -2874,6 +2929,37 @@ auto VAbstractPattern::ReadSizeChartColumn() const -> QString
     }
 
     return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::ReadGradedSizes() const -> QStringList
+{
+    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        const QString raw = domElement.attribute(AttrGradedSizes).simplified();
+        if (raw.isEmpty())
+        {
+            return {};
+        }
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+        return raw.split(' ', Qt::SkipEmptyParts);
+#else
+        return raw.split(' ', QString::SkipEmptyParts);
+#endif
+    }
+
+    return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::ReadGradedAnchorId() const -> quint32
+{
+    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        return GetParametrUInt(domElement, AttrGradedAnchor, QStringLiteral("0"));
+    }
+
+    return 0;
 }
 
 //---------------------------------------------------------------------------------------------------------------------

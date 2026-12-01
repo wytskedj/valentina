@@ -197,6 +197,19 @@ VToolApp {
     }
 
     Group {
+        name: "graded"
+        prefix: "graded/"
+        files: [
+            "vgradedgeometry.h",
+            "vgradedgeometry.cpp",
+            "vgradedsizesengine.h",
+            "vgradedsizesengine.cpp",
+            "vgradedsizesview.h",
+            "vgradedsizesview.cpp"
+        ]
+    }
+
+    Group {
         name: "core"
         prefix: "core/"
         files: [

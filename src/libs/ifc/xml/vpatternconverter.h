@@ -54,7 +54,7 @@ public:
     static const QString PatternMaxVerStr;
     static const QString CurrentSchema;
     static constexpr const unsigned PatternMinVer = FormatVersion(0, 1, 4);
-    static constexpr const unsigned PatternMaxVer = FormatVersion(1, 2, 3);
+    static constexpr const unsigned PatternMaxVer = FormatVersion(1, 2, 4);
 
     static auto XSDSchemas() -> QHash<unsigned, QString>;
 
@@ -98,6 +98,7 @@ private:
     void ToV1_2_1();
     void ToV1_2_2();
     void ToV1_2_3();
+    void ToV1_2_4();
 
     void TagUnitToV0_2_0();
     void TagIncrementToV0_2_0();

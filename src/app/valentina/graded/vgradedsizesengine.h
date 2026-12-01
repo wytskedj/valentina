@@ -1,0 +1,70 @@
+/************************************************************************
+ **
+ **  @file   vgradedsizesengine.h
+ **  @author Valentina project
+ **  @date   15 6, 2025
+ **
+ **  @brief  Evaluates a pattern once per graded size, in a helper process, and hands the geometry
+ **          back to the window that stacks it.
+ **  @copyright
+ **  This source code is part of the Valentina project, a pattern making
+ **  program, whose allow create and modeling patterns of clothing.
+ **  Copyright (C) 2025 Valentina project
+ **  <https://gitlab.com/smart-pattern/valentina> All Rights Reserved.
+ **
+ **  Valentina is free software: you can redistribute it and/or modify
+ **  it under the terms of the GNU General Public License as published by
+ **  the Free Software Foundation, either version 3 of the License, or
+ **  (at your option) any later version.
+ **
+ **  Valentina is distributed in the hope that it will be useful,
+ **  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ **  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ **  GNU General Public License for more details.
+ **
+ **  You should have received a copy of the GNU General Public License
+ **  along with Valentina.  If not, see <http://www.gnu.org/licenses/>.
+ **
+ *************************************************************************/
+
+#ifndef VGRADEDSIZESENGINE_H
+#define VGRADEDSIZESENGINE_H
+
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <functional>
+
+#include "vgradedgeometry.h"
+
+class VAbstractPattern;
+class VContainer;
+class VSizeChart;
+
+namespace VGradedSizes
+{
+/**
+ * @brief MissingValues names the measurement rows the pattern uses that the chosen size column has
+ * no value for. A size with a hole in it is refused, never drawn from zeroes.
+ */
+auto MissingValues(const VSizeChart &chart, const QStringList &rows, const QString &size) -> QStringList;
+
+/**
+ * @brief GeometryForCurrentSize reads the seeded geometry out of a parsed pattern. Only a process
+ * that just parsed this pattern may call it: it works on the container the parse produced.
+ */
+auto GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data, const QString &size, quint32 anchorId,
+                            QString *error) -> QJsonObject;
+
+/**
+ * @brief Evaluate runs the helper process once per size. Each run parses the pattern in its own
+ * process, so the open document is never written to and its container is never touched. The
+ * progress callback runs after each finished size and returns false to stop.
+ */
+auto Evaluate(const QString &patternPath, const QStringList &sizes, quint32 anchorId, QString *error,
+              const std::function<bool(const QString &size)> &progress = {}) -> QVector<VGradedSizeGeometry>;
+} // namespace VGradedSizes
+
+#endif // VGRADEDSIZESENGINE_H

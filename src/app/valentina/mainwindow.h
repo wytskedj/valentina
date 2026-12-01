@@ -252,6 +252,7 @@ private slots:
     void UnloadMeasurements();
     void ShowMeasurements();
     void LoadSizeChart();
+    void GradedSizes();
     void MeasurementsChanged(const QString &path);
     void SyncMeasurements();
     void MeasurementsSyncTimerTimeout();
@@ -391,6 +392,9 @@ private:
     /** @brief m_actionLoadSizeChart menu entry that makes a size chart column the pattern measurements. */
     QAction *m_actionLoadSizeChart{nullptr};
 
+    /** @brief m_actionGradedSizes menu entry that stacks several size chart columns in one view. */
+    QAction *m_actionGradedSizes{nullptr};
+
     void InitDimensionControls();
     void InitDimensionGradation(int index, const MeasurementDimension_p &dimension, const QPointer<QComboBox> &control);
     static void InitDimensionXGradation(const QVector<qreal> &bases, const DimesionLabels &labels,
@@ -473,6 +477,15 @@ private:
 
     auto LoadSizeChartFile(const QString &chartPath, QString *error) -> QSharedPointer<VSizeChart>;
     auto ApplySizeChart(const QString &chartPath, const QString &column, QString *error) -> bool;
+
+    /**
+     * @brief RunGradedSizeHelper serves one graded size of a pattern to the window that stacks them.
+     *
+     * It runs only when VALENTINA_GRADED_OUT is set, in the helper process the stacking window starts,
+     * writes the geometry as JSON and ends the process. The open document is the helper's own child
+     * process copy, so nothing it does reaches the document the patternmaker has open.
+     */
+    void RunGradedSizeHelper();
 
     void ReopenFilesAfterCrash(QStringList &args);
     auto DoExport(const VCommandLinePtr &expParams) -> bool;

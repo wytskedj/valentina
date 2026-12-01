@@ -616,3 +616,51 @@ void TST_VAbstractPattern::SizeChartSourceRoundTrip()
     QCOMPARE(reloaded.SizeChartPath(), QString());
     QCOMPARE(reloaded.SizeChartColumn(), QString());
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedSizesRoundTrip()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details/></draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+
+    // A pattern that never opened the graded stack reads as empty, not as a stale choice.
+    QCOMPARE(doc.GradedSizes(), QStringList());
+    QCOMPARE(doc.GradedAnchorId(), 0U);
+
+    const QStringList sizes{QStringLiteral("40"), QStringLiteral("42"), QStringLiteral("44")};
+    doc.SetGradedSizes(sizes);
+    doc.SetGradedAnchorId(4321U);
+
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    VPatternConverter converter(savedName);
+    QCOMPARE(converter.GetFormatVersionStr(), VPatternConverter::PatternMaxVerStr);
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(converter.Convert());
+    QCOMPARE(reloaded.GradedSizes(), sizes);
+    QCOMPARE(reloaded.GradedAnchorId(), 4321U);
+
+    reloaded.SetGradedSizes(QStringList());
+    reloaded.SetGradedAnchorId(0U);
+    QCOMPARE(reloaded.GradedSizes(), QStringList());
+    QCOMPARE(reloaded.GradedAnchorId(), 0U);
+}

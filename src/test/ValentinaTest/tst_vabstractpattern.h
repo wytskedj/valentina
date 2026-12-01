@@ -59,6 +59,8 @@ private slots:
     void ConvertedSplinePathGetsNewAttributes();
     // The size chart a pattern takes its measurements from survives a reload, and a pattern without one reads as empty
     void SizeChartSourceRoundTrip();
+    // The graded size stack and its anchor point survive a reload, and a pattern without them reads as empty
+    void GradedSizesRoundTrip();
 
 private:
     Q_DISABLE_COPY_MOVE(TST_VAbstractPattern) // NOLINT
