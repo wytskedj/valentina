@@ -66,7 +66,7 @@ jobs:
             run_tests: 'true'
             with_icu: 'True'
             with_iconv: 'False'
-            withBigCodecs: 'False'
+            with_big_codecs: 'False'
             deploy: 'true'
             sign: true 
           - install: 6.10.3
@@ -80,7 +80,14 @@ jobs:
 
     env:
       DEPLOY: ${{ matrix.qt.deploy }}
-      SIGN: ${{ matrix.qt.sign }}
+      # Signing needs the Certum secrets, so it is only on when the matrix asks for it *and*
+      # the secrets exist. A secret cannot be read in a step's `if:`, but it can in this
+      # env block, so every guard below is a plain boolean.
+      SIGN: ${{ matrix.qt.sign && secrets.CERTUM_USERNAME != '' && secrets.CERTUM_OTP_URI != '' && secrets.CERTUM_KEY_ID != '' }}
+      HAS_SIGNING_SECRETS: ${{ secrets.CERTUM_USERNAME != '' && secrets.CERTUM_OTP_URI != '' && secrets.CERTUM_KEY_ID != '' }}
+      HAS_SYMBOL_SECRETS: ${{ secrets.SYMBOL_UPLOAD_CLIENT_ID != '' && secrets.SYMBOL_UPLOAD_CLIENT_SECRET != '' && secrets.R2_ACCOUNT_ID != '' && secrets.R2_DEBUG_SYMBOLS_ACCESS_KEY_ID != '' && secrets.R2_DEBUG_SYMBOLS_SECRET_ACCESS_KEY != '' && secrets.R2_DEBUG_SYMBOLS_BUCKET != '' }}
+      HAS_DEPLOY_SECRETS: ${{ secrets.R2_ACCOUNT_ID != '' && secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' }}
+      CERTUM_KEY_ID: ${{ secrets.CERTUM_KEY_ID }}
       RUN_TESTS: ${{ matrix.qt.run_tests }}
       WITH_CRASH_REPORTING: 'True'
       WITH_ICU: ${{ matrix.qt.with_icu }}
@@ -216,7 +223,7 @@ jobs:
         run: python3 scripts/patch_immer_popcount.py
 
       - name: Cache SimplySign Installer
-        if: ${{ matrix.qt.sign == true }}
+        if: ${{ env.HAS_SIGNING_SECRETS == 'true' }}
         uses: actions/cache@v5
         with:
           # This is the path where the installer will be saved by the action
@@ -225,7 +232,7 @@ jobs:
           key: simplysign-msi-${{ env.SIMPLYSIGN_URL }}
 
       - name: Setup Certum SimplySign environment
-        if: ${{ matrix.qt.sign == true }}
+        if: ${{ env.HAS_SIGNING_SECRETS == 'true' }}
         uses: dismine/windows-app-signing-setup-action@v1
         with:
           certum-username: ${{ secrets.CERTUM_USERNAME }}
@@ -234,7 +241,7 @@ jobs:
           simplysign-url: ${{ env.SIMPLYSIGN_URL }}
 
       - name: Add SignTool to PATH
-        if: ${{ matrix.qt.sign == true }}
+        if: ${{ env.HAS_SIGNING_SECRETS == 'true' }}
         shell: pwsh
         run: |
           $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\" -Filter signtool.exe -Recurse | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
@@ -248,6 +255,8 @@ jobs:
               exit 1
           }
 
+      # signingThumbprint needs a value even when signing is off: an empty `property:` is a
+      # qbs parse error, and the placeholder is never used while enableSigning is false.
       - name: Set up common Qbs args
         shell: bash
         run: >
@@ -258,7 +267,7 @@ jobs:
           qbs.installRoot:\"$RUNNER_TEMP/build/release/install-root/valentina\"
           profile:qt6
           project.enableSigning:${{ env.SIGN }}
-          modules.buildconfig.signingThumbprint:${{ secrets.CERTUM_KEY_ID }}
+          modules.buildconfig.signingThumbprint:${CERTUM_KEY_ID:-0000000000000000000000000000000000000000}
           project.enableConan:true
           project.crashBuildLabel:$CRASH_BUILD_LABEL
           project.conanWithCrashReporting:${{ env.WITH_CRASH_REPORTING }}
@@ -279,7 +288,7 @@ jobs:
         run: qbs build ${{ env.COMMON_QBS_ARGS }}
 
       - name: Deploy symbols
-        if: github.event_name != 'pull_request' && env.WITH_CRASH_REPORTING == 'True' && env.DEPLOY == 'true'
+        if: github.event_name != 'pull_request' && env.WITH_CRASH_REPORTING == 'True' && env.DEPLOY == 'true' && env.HAS_SYMBOL_SECRETS == 'true'
         shell: pwsh
         env:
           BUGSPLAT_DATABASE: "valentina"
@@ -328,7 +337,7 @@ jobs:
           Get-ChildItem -Path "${{ runner.temp }}\build\release\install-root\valentina" -Filter *.pdb -Recurse | Remove-Item
 
       - name: Sign binaries
-        if: github.event_name != 'pull_request' && env.DEPLOY == 'true' && env.SIGN == 'true'
+        if: github.event_name != 'pull_request' && env.DEPLOY == 'true' && env.SIGN == 'true' && env.HAS_SIGNING_SECRETS == 'true'
         shell: pwsh
         env:
           CERTUM_KEY_ID: ${{ secrets.CERTUM_KEY_ID }}
@@ -343,7 +352,7 @@ jobs:
         run: qbs build -p ValentinaSetup ${{ env.COMMON_QBS_ARGS }}
 
       - name: Deploy
-        if: github.event_name != 'pull_request' && env.DEPLOY == 'true'
+        if: github.event_name != 'pull_request' && env.DEPLOY == 'true' && env.HAS_DEPLOY_SECRETS == 'true'
         shell: pwsh
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
