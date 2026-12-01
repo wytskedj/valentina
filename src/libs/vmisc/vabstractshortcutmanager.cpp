@@ -107,7 +107,7 @@ auto VAbstractShortcutManager::GetShortcutsList() const -> QList<VAbstractShortc
 //---------------------------------------------------------------------------------------------------------------------
 auto VAbstractShortcutManager::ShortcutActionToString(VShortcutAction type) -> QString
 {
-    Q_STATIC_ASSERT_X(static_cast<int>(VShortcutAction::LAST_ONE_DO_NOT_USE) == 90, "Convert all actions.");
+    Q_STATIC_ASSERT_X(static_cast<int>(VShortcutAction::LAST_ONE_DO_NOT_USE) == 91, "Convert all actions.");
 
     switch (type)
     {
@@ -243,6 +243,8 @@ auto VAbstractShortcutManager::ShortcutActionToString(VShortcutAction type) -> Q
             return "toolpointofintersectioncircles"_L1;
         case VShortcutAction::ToolPointOfIntersectionCurves:
             return "toolpointofintersectioncurves"_L1;
+        case VShortcutAction::ToolCurveLineIntersection:
+            return "toolcurvelineintersection"_L1;
         case VShortcutAction::ToolPointFromCircleAndTangent:
             return "toolpointfromcircleandtangent"_L1;
         case VShortcutAction::ToolPointFromArcAndTangent:
@@ -303,7 +305,7 @@ auto VAbstractShortcutManager::ShortcutActionToString(VShortcutAction type) -> Q
 //---------------------------------------------------------------------------------------------------------------------
 auto VAbstractShortcutManager::ReadableName(VShortcutAction type) -> QString
 {
-    Q_STATIC_ASSERT_X(static_cast<int>(VShortcutAction::LAST_ONE_DO_NOT_USE) == 90, "Translate all actions.");
+    Q_STATIC_ASSERT_X(static_cast<int>(VShortcutAction::LAST_ONE_DO_NOT_USE) == 91, "Translate all actions.");
 
     switch (type)
     {
@@ -439,6 +441,8 @@ auto VAbstractShortcutManager::ReadableName(VShortcutAction type) -> QString
             return tr("Tool 'Point of intersection circles'", "shortcut for action");
         case VShortcutAction::ToolPointOfIntersectionCurves:
             return tr("Tool 'Point intersection curves'", "shortcut for action");
+        case VShortcutAction::ToolCurveLineIntersection:
+            return tr("Tool 'Point of intersection curve and line'", "shortcut for action");
         case VShortcutAction::ToolPointFromCircleAndTangent:
             return tr("Tool 'Point from circle and tangent'", "shortcut for action");
         case VShortcutAction::ToolPointFromArcAndTangent:

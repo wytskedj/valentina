@@ -33,6 +33,7 @@
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtooltriangle.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolshoulderpoint.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolcurveintersectaxis.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolcurvelineintersection.h"
 
 #include <QtTest>
 
@@ -746,4 +747,64 @@ void TST_FindPoint::TestCurveIntersectAxis()
     VToolCurveIntersectAxis::FindPoint(basePoint, angle, curvePoints, &resultPoint);
 
     ComparePointsDistance(resultPoint, result, accuracyPointOnLine);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_FindPoint::TestCurveLineIntersection_data()
+{
+    QTest::addColumn<QVector<QPointF>>("curvePoints");
+    QTest::addColumn<QPointF>("lineP1");
+    QTest::addColumn<QPointF>("lineP2");
+    QTest::addColumn<int>("solution");
+    QTest::addColumn<QPointF>("expect");
+    QTest::addColumn<bool>("expectedResult");
+
+    QVector<QPointF> zigzag;
+    zigzag.append(QPointF(0, 10));
+    zigzag.append(QPointF(10, -10));
+    zigzag.append(QPointF(20, 10));
+
+    // The infinite line through lineP1 and lineP2 is the X axis, the polyline crosses it twice, in the order the
+    // polyline is walked.
+    QTest::newRow("First solution") << zigzag << QPointF(0, 0) << QPointF(1, 0) << 1 << QPointF(5, 0) << true;
+    QTest::newRow("Second solution") << zigzag << QPointF(0, 0) << QPointF(1, 0) << 2 << QPointF(15, 0) << true;
+    QTest::newRow("Line direction does not reorder solutions")
+        << zigzag << QPointF(1, 0) << QPointF(0, 0) << 2 << QPointF(15, 0) << true;
+    QTest::newRow("Solution out of range") << zigzag << QPointF(0, 0) << QPointF(1, 0) << 3 << QPointF() << false;
+
+    QVector<QPointF> above;
+    above.append(QPointF(0, 10));
+    above.append(QPointF(20, 10));
+    QTest::newRow("No intersection") << above << QPointF(0, 0) << QPointF(1, 0) << 1 << QPointF() << false;
+
+    QVector<QPointF> empty;
+    QTest::newRow("Empty curve") << empty << QPointF(0, 0) << QPointF(1, 0) << 1 << QPointF() << false;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_FindPoint::TestCurveLineIntersection()
+{
+    QFETCH(QVector<QPointF>, curvePoints);
+    QFETCH(QPointF, lineP1);
+    QFETCH(QPointF, lineP2);
+    QFETCH(int, solution);
+    QFETCH(QPointF, expect);
+    QFETCH(bool, expectedResult);
+
+    const QLineF line(lineP1, lineP2);
+
+    const QVector<QPointF> solutions = VToolCurveLineIntersection::FindSolutions(curvePoints, line);
+    QPointF resultPoint;
+    const bool result = VToolCurveLineIntersection::FindPoint(curvePoints, line, solution, &resultPoint);
+
+    QCOMPARE(result, expectedResult);
+    if (expectedResult)
+    {
+        ComparePointsDistance(resultPoint, expect, accuracyPointOnLine);
+        QCOMPARE(solutions.size(), 2);
+    }
+    else
+    {
+        QVERIFY(resultPoint.isNull());
+    }
 }

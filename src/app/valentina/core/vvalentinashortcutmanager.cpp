@@ -45,7 +45,7 @@ using namespace Qt::Literals::StringLiterals;
 VValentinaShortcutManager::VValentinaShortcutManager(QObject *parent)
   : VAbstractShortcutManager{parent}
 {
-    Q_STATIC_ASSERT_X(static_cast<int>(VShortcutAction::LAST_ONE_DO_NOT_USE) == 90, "Check if all actions were used.");
+    Q_STATIC_ASSERT_X(static_cast<int>(VShortcutAction::LAST_ONE_DO_NOT_USE) == 91, "Check if all actions were used.");
 
     const QList<VSShortcut> defaults = DefaultShortcuts();
     QList<QStringList> bindings;

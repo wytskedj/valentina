@@ -125,6 +125,7 @@
 #include "../vtools/dialogs/tools/dialogpointofintersection.h"
 #include "../vtools/dialogs/tools/dialogpointofintersectionarcs.h"
 #include "../vtools/dialogs/tools/dialogpointofintersectioncircles.h"
+#include "../vtools/dialogs/tools/dialogcurvelineintersection.h"
 #include "../vtools/dialogs/tools/dialogpointofintersectioncurves.h"
 #include "../vtools/dialogs/tools/dialogrotation.h"
 #include "../vtools/dialogs/tools/dialogshoulderpoint.h"
@@ -174,6 +175,7 @@
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersection.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectionarcs.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectioncircles.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolcurvelineintersection.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolpointofintersectioncurves.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtooltriangle.h"
 #include "../vtools/tools/drawTools/vtoolline.h"
@@ -262,10 +264,8 @@ using QTextCodec = VTextCodec;
 //
 // To fix this, we undefine the conflicting macro before including UI header.
 
-#ifdef Q_OS_WIN
 #ifdef DocumentProperties
-#  undef DocumentProperties
-#endif
+#undef DocumentProperties
 #endif
 
 #include "ui_mainwindow.h"
@@ -1115,7 +1115,7 @@ void MainWindow::SetToolButton(bool checked, Tool t, const QString &cursor, cons
     auto *dialogTool = new Dialog(pattern, doc, 0, this);
 
     // This check helps to find missed tools in the switch
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Check if need to extend.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Check if need to extend.");
 
     switch (t)
     {
@@ -1951,6 +1951,15 @@ void MainWindow::ToolPointOfIntersectionCircles(bool checked)
         tr("Select first circle center"), &MainWindow::ClosedDrawDialogWithApply<VToolPointOfIntersectionCircles>,
         &MainWindow::ApplyDrawDialog<VToolPointOfIntersectionCircles>);
     LogPatternToolUsed(checked, QStringLiteral("Point of intersection circles tool"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::ToolCurveLineIntersection(bool checked)
+{
+    SetToolButtonWithApply<DialogCurveLineIntersection>(
+        checked, Tool::CurveLineIntersection, QStringLiteral("intersection_curve_line_cursor.png"),
+        tr("Select first point of line"), &MainWindow::ClosedDrawDialogWithApply<VToolCurveLineIntersection>,
+        &MainWindow::ApplyDrawDialog<VToolCurveLineIntersection>);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -3553,6 +3562,7 @@ void MainWindow::ToolBarDrawTools()
         {
             auto *curveIntersectionPointToolMenu = new QMenu(this);
             curveIntersectionPointToolMenu->addAction(ui->actionIntersectionCurvesTool);
+            curveIntersectionPointToolMenu->addAction(ui->actionCurveLineIntersectionTool);
             curveIntersectionPointToolMenu->addAction(ui->actionPointOfIntersectionArcsTool);
             curveIntersectionPointToolMenu->addAction(ui->actionPointOfIntersectionCirclesTool);
 
@@ -3606,6 +3616,7 @@ void MainWindow::ToolBarDrawTools()
         ui->toolBarPointTools->addAction(ui->actionArcEndPointTool);
 
         ui->toolBarPointTools->addAction(ui->actionIntersectionCurvesTool);
+        ui->toolBarPointTools->addAction(ui->actionCurveLineIntersectionTool);
         ui->toolBarPointTools->addAction(ui->actionPointOfIntersectionArcsTool);
         ui->toolBarPointTools->addAction(ui->actionPointOfIntersectionCirclesTool);
 
@@ -3759,7 +3770,7 @@ void MainWindow::InitToolButtons()
     connect(ui->actionToolSelect, &QAction::triggered, this, &MainWindow::ArrowTool);
 
     // This check helps to find missed tools
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Check if all tools were connected.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Check if all tools were connected.");
 
     auto InitToolButton = [this](VShortcutAction type, QAction *action, void (MainWindow::*slotFunction)(bool))
     {
@@ -3805,6 +3816,8 @@ void MainWindow::InitToolButtons()
                    &MainWindow::ToolPointOfIntersectionArcs);
     InitToolButton(VShortcutAction::ToolPointOfIntersectionCircles, ui->actionPointOfIntersectionCirclesTool,
                    &MainWindow::ToolPointOfIntersectionCircles);
+    InitToolButton(VShortcutAction::ToolCurveLineIntersection, ui->actionCurveLineIntersectionTool,
+                   &MainWindow::ToolCurveLineIntersection);
     InitToolButton(VShortcutAction::ToolPointOfIntersectionCurves, ui->actionIntersectionCurvesTool,
                    &MainWindow::ToolPointOfIntersectionCurves);
     InitToolButton(VShortcutAction::ToolPointFromCircleAndTangent, ui->actionPointFromCircleAndTangentTool,
@@ -3881,7 +3894,7 @@ void MainWindow::MouseMove(const QPointF &scenePos)
 void MainWindow::CancelTool()
 {
     // This check helps to find missed tools in the switch
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Not all tools were handled.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Not all tools were handled.");
 
     qCDebug(vMainWindow, "Canceling tool.");
     if (not m_dialogTool.isNull())
@@ -4026,6 +4039,9 @@ void MainWindow::CancelTool()
         case Tool::PointOfIntersectionCurves:
             ui->actionIntersectionCurvesTool->setChecked(false);
             break;
+        case Tool::CurveLineIntersection:
+            ui->actionCurveLineIntersectionTool->setChecked(false);
+            break;
         case Tool::PointFromCircleAndTangent:
             ui->actionPointFromCircleAndTangentTool->setChecked(false);
             break;
@@ -4096,7 +4112,7 @@ void MainWindow::SetupDrawToolsIcons()
     const auto resource = QStringLiteral("toolicon");
 
     // This check helps to find missed tools
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Not all tools were handled.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Not all tools were handled.");
 
     ui->actionLineTool->setIcon(VTheme::GetIconResource(resource, QStringLiteral("line.png")));
     ui->actionEndLineTool->setIcon(VTheme::GetIconResource(resource, QStringLiteral("segment.png")));
@@ -4122,6 +4138,8 @@ void MainWindow::SetupDrawToolsIcons()
     ui->actionArcCutPointTool->setIcon(VTheme::GetIconResource(resource, QStringLiteral("arc_cut.png")));
     ui->actionIntersectionCurvesTool->setIcon(
         VTheme::GetIconResource(resource, QStringLiteral("intersection_curves.png")));
+    ui->actionCurveLineIntersectionTool->setIcon(
+        VTheme::GetIconResource(resource, QStringLiteral("intersection_curve_line.png")));
     ui->actionPointOfIntersectionArcsTool->setIcon(
         VTheme::GetIconResource(resource, QStringLiteral("point_of_intersection_arcs.png")));
     ui->actionPointOfIntersectionCirclesTool->setIcon(
@@ -6081,7 +6099,7 @@ void MainWindow::SetEnableTool(bool enable)
     QT_WARNING_POP
 
     // This check helps to find missed tools
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Not all tools were handled.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Not all tools were handled.");
 
     // Drawing Tools
     ui->actionEndLineTool->setEnabled(drawTools);
@@ -6110,6 +6128,7 @@ void MainWindow::SetEnableTool(bool enable)
     ui->actionArcIntersectAxisTool->setEnabled(drawTools);
     ui->actionPointOfIntersectionArcsTool->setEnabled(drawTools);
     ui->actionIntersectionCurvesTool->setEnabled(drawTools);
+    ui->actionCurveLineIntersectionTool->setEnabled(drawTools);
     ui->actionPointOfIntersectionCirclesTool->setEnabled(drawTools);
     ui->actionPointFromCircleAndTangentTool->setEnabled(drawTools);
     ui->actionPointFromArcAndTangentTool->setEnabled(drawTools);
@@ -6461,7 +6480,7 @@ void MainWindow::CreateMenus()
 void MainWindow::LastUsedTool()
 {
     // This check helps to find missed tools in the switch
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Not all tools were handled.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Not all tools were handled.");
 
     if (m_currentTool == m_lastUsedTool)
     {
@@ -6616,6 +6635,10 @@ void MainWindow::LastUsedTool()
         case Tool::PointOfIntersectionCurves:
             ui->actionIntersectionCurvesTool->setChecked(true);
             ToolPointOfIntersectionCurves(true);
+            break;
+        case Tool::CurveLineIntersection:
+            ui->actionCurveLineIntersectionTool->setChecked(true);
+            ToolCurveLineIntersection(true);
             break;
         case Tool::PointFromCircleAndTangent:
             ui->actionPointFromCircleAndTangentTool->setChecked(true);

@@ -1014,7 +1014,7 @@
   </action>
   <action name="actionPattern_properties">
    <property name="icon">
-    <iconset theme="QIcon::ThemeIcon::DocumentProperties"/>
+    <iconset theme="document-properties"/>
    </property>
    <property name="text">
     <string>Pattern properties</string>
@@ -1879,6 +1879,24 @@
    </property>
    <property name="text">
     <string>Point intersection curves</string>
+   </property>
+   <property name="menuRole">
+    <enum>QAction::MenuRole::NoRole</enum>
+   </property>
+  </action>
+  <action name="actionCurveLineIntersectionTool">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="icon">
+    <iconset resource="share/resources/toolicon.qrc">
+     <normaloff>:/toolicon/light/intersection_curve_line.png</normaloff>:/toolicon/light/intersection_curve_line.png</iconset>
+   </property>
+   <property name="text">
+    <string>Point intersection curve and line</string>
    </property>
    <property name="menuRole">
     <enum>QAction::MenuRole::NoRole</enum>
