@@ -41,6 +41,15 @@ DialogNewMeasurements::DialogNewMeasurements(QWidget *parent)
 
     InitMTypes();
     InitUnits();
+
+    connect(ui->comboBoxMType,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this,
+            [this]()
+            {
+                UpdateUnitState();
+            });
+    UpdateUnitState();
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -50,9 +59,25 @@ DialogNewMeasurements::~DialogNewMeasurements()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto DialogNewMeasurements::SelectedDocument() const -> Document
+{
+    return static_cast<Document>(ui->comboBoxMType->currentData().toInt());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto DialogNewMeasurements::Type() const -> MeasurementsType
 {
-    return static_cast<MeasurementsType>(ui->comboBoxMType->currentData().toInt());
+    switch (SelectedDocument())
+    {
+        case Document::Individual:
+            return MeasurementsType::Individual;
+        case Document::Multisize:
+            return MeasurementsType::Multisize;
+        case Document::SizeChart:
+            break; // No measurement type: the chart editor has its own document
+    }
+
+    return MeasurementsType::Unknown;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -70,6 +95,7 @@ void DialogNewMeasurements::changeEvent(QEvent *event)
         ui->retranslateUi(this);
         InitMTypes();
         InitUnits();
+        UpdateUnitState();
     }
 
     // remember to call base class implementation
@@ -100,7 +126,9 @@ void DialogNewMeasurements::showEvent(QShowEvent *event)
 //---------------------------------------------------------------------------------------------------------------------
 void DialogNewMeasurements::InitMTypes()
 {
-    auto val = static_cast<int>(MeasurementsType::Unknown);
+    // -1 matches no item, so a dialog that has no selection yet keeps its first row selected, as it
+    // always did.
+    auto val = -1;
     if (ui->comboBoxMType->currentIndex() != -1)
     {
         val = ui->comboBoxMType->currentData().toInt();
@@ -109,8 +137,11 @@ void DialogNewMeasurements::InitMTypes()
     {
         const QSignalBlocker blocker(ui->comboBoxMType);
         ui->comboBoxMType->clear();
-        ui->comboBoxMType->addItem(tr("Individual"), static_cast<int>(MeasurementsType::Individual));
-        ui->comboBoxMType->addItem(tr("Multisize"), static_cast<int>(MeasurementsType::Multisize));
+        ui->comboBoxMType->addItem(tr("Individual"), static_cast<int>(Document::Individual));
+        ui->comboBoxMType->addItem(tr("Multisize"), static_cast<int>(Document::Multisize));
+        // The third document File > New can make: a brand's size chart, which opens the chart editor
+        // instead of a measurement table.
+        ui->comboBoxMType->addItem(tr("Size chart"), static_cast<int>(Document::SizeChart));
     }
 
     int const index = ui->comboBoxMType->findData(val);
@@ -150,4 +181,14 @@ void DialogNewMeasurements::InitUnits()
         index = ui->comboBoxUnit->findData(static_cast<int>(Unit::Cm));
         ui->comboBoxUnit->setCurrentIndex(index);
     }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void DialogNewMeasurements::UpdateUnitState()
+{
+    // A size chart carries the unit in the chart itself, so asking for one here would be a question
+    // with no effect. Only the measurement files need it.
+    const bool measurements = SelectedDocument() != Document::SizeChart;
+    ui->comboBoxUnit->setEnabled(measurements);
+    ui->label_5->setEnabled(measurements);
 }

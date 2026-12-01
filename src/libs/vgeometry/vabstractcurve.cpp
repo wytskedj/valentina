@@ -521,6 +521,54 @@ auto VAbstractCurve::CurveIntersectLine(const QVector<QPointF> &points, const QL
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief CurveIntersectInfiniteLine return the intersections of the curve with an infinite line.
+ *
+ * Unlike CurveIntersectLine the line is not limited to the segment between line.p1() and line.p2(), so a
+ * crossing outside that segment counts. Every intersection is reported once, in the order along the curve,
+ * which keeps the choice stable when the two line points are swapped.
+ */
+auto VAbstractCurve::CurveIntersectInfiniteLine(const QVector<QPointF> &points, const QLineF &line) -> QVector<QPointF>
+{
+    QVector<QPointF> intersections;
+    if (points.count() < 2)
+    {
+        return intersections;
+    }
+
+    intersections.reserve(points.count() - 1);
+
+    for (auto i = 0; i < points.count() - 1; ++i)
+    {
+        const QLineF segment(points.at(i), points.at(i + 1));
+
+        QPointF crosPoint;
+        const auto type = line.intersects(segment, &crosPoint);
+
+        if (type == QLineF::NoIntersection)
+        {
+            continue;
+        }
+
+        // QLineF::intersects not always accurate on edge cases, keep only crossings of the curve segment
+        if (not IsPointOnLineSegment(crosPoint, segment.p1(), segment.p2()))
+        {
+            continue;
+        }
+
+        // A crossing on a joint of two segments is reported by both
+        if (not intersections.isEmpty() && VFuzzyComparePoints(intersections.constLast(), crosPoint))
+        {
+            continue;
+        }
+
+        intersections.append(crosPoint);
+    }
+
+    return intersections;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VAbstractCurve::CurveIntersectAxis(const QPointF &point, qreal angle, const QVector<QPointF> &curvePoints,
                                         QPointF *intersectionPoint) -> bool
 {

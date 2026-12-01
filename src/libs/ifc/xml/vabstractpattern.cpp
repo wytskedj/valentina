@@ -174,6 +174,8 @@ const QString VAbstractPattern::AttrImageId = QStringLiteral("imageId");
 const QString VAbstractPattern::AttrDimensionA = QStringLiteral("dimensionA");
 const QString VAbstractPattern::AttrDimensionB = QStringLiteral("dimensionB");
 const QString VAbstractPattern::AttrDimensionC = QStringLiteral("dimensionC");
+const QString VAbstractPattern::AttrSizeChartPath = QStringLiteral("sizeChartPath");
+const QString VAbstractPattern::AttrSizeChartColumn = QStringLiteral("sizeChartColumn");
 const QString VAbstractPattern::AttrMirrorLineP1 = QStringLiteral("p1");
 const QString VAbstractPattern::AttrMirrorLineP2 = QStringLiteral("p2");
 const QString VAbstractPattern::AttrMirrorLineVisible = QStringLiteral("visible");
@@ -484,6 +486,8 @@ void VAbstractPattern::setXMLContent(const QString &fileName)
     m_labelDateFormat = ReadLabelDateFormat();
     m_patternName = ReadPatternName();
     m_MPath = ReadMPath();
+    m_sizeChartPath = ReadSizeChartPath();
+    m_sizeChartColumn = ReadSizeChartColumn();
     m_watermarkPath = ReadWatermarkPath();
     m_companyName = ReadCompanyName();
     m_units = ReadUnits();
@@ -498,6 +502,8 @@ void VAbstractPattern::Clear()
     m_labelDateFormat.clear();
     m_patternName.clear();
     m_MPath.clear();
+    m_sizeChartPath.clear();
+    m_sizeChartColumn.clear();
     m_watermarkPath.clear();
     m_companyName.clear();
     m_units = Unit::LAST_UNIT_DO_NOT_USE;
@@ -856,10 +862,58 @@ void VAbstractPattern::SetMPath(const QString &path)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::SizeChartPath() const -> QString
+{
+    return m_sizeChartPath;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetSizeChartPath(const QString &path)
+{
+    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        SetAttributeOrRemoveIf<QString>(domElement, AttrSizeChartPath, path, [](const QString &value)
+                                        { return value.isEmpty(); });
+        m_sizeChartPath = path;
+        SetPatternWasChanged(true);
+        modified = true;
+        emit patternChanged(false);
+    }
+    else
+    {
+        qDebug() << "Can't save path to the size chart" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::SizeChartColumn() const -> QString
+{
+    return m_sizeChartColumn;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetSizeChartColumn(const QString &column)
+{
+    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        SetAttributeOrRemoveIf<QString>(domElement, AttrSizeChartColumn, column, [](const QString &value)
+                                        { return value.isEmpty(); });
+        m_sizeChartColumn = column;
+        SetPatternWasChanged(true);
+        modified = true;
+        emit patternChanged(false);
+    }
+    else
+    {
+        qDebug() << "Can't save the size chart column" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VAbstractPattern::SiblingNodeId(const quint32 &nodeId) const -> quint32
 {
     // This check helps to find missed tools in the switch
-    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64, "Check if need to ignore modeling tools.");
+    Q_STATIC_ASSERT_X(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65, "Check if need to ignore modeling tools.");
 
     quint32 siblingId = NULL_ID;
 
@@ -1718,7 +1772,7 @@ auto VAbstractPattern::ListExpressions() const -> QVector<VFormulaField>
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
     // Note. Tool Union Details also contains formulas, but we don't use them for union and keep only to simplifying
     // working with nodes. Same code for saving reading.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     auto futurePointExpressions = QtConcurrent::run([this]() { return ListPointExpressions(); });
     auto futureArcExpressions = QtConcurrent::run([this]() { return ListArcExpressions(); });
@@ -1750,7 +1804,7 @@ auto VAbstractPattern::ListPointExpressions() const -> QVector<VFormulaField>
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment a number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagPoint);
@@ -1779,7 +1833,7 @@ auto VAbstractPattern::ListArcExpressions() const -> QVector<VFormulaField>
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagArc);
@@ -1803,7 +1857,7 @@ auto VAbstractPattern::ListElArcExpressions() const -> QVector<VFormulaField>
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagElArc);
@@ -1829,7 +1883,7 @@ auto VAbstractPattern::ListSplineExpressions() const -> QVector<VFormulaField>
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagSpline);
@@ -1888,7 +1942,7 @@ auto VAbstractPattern::ListOperationExpressions() const -> QVector<VFormulaField
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagOperation);
@@ -1911,7 +1965,7 @@ auto VAbstractPattern::ListNodesExpressions(const QDomElement &nodes) const -> Q
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
 
@@ -1938,7 +1992,7 @@ auto VAbstractPattern::ListPathExpressions() const -> QVector<VFormulaField>
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagPath);
@@ -1977,7 +2031,7 @@ auto VAbstractPattern::ListPieceExpressions() const -> QVector<VFormulaField>
     // Check if new tool doesn't bring new attribute with a formula.
     // If no just increment number.
     // If new tool bring absolutely new type and has formula(s) create new method to cover it.
-    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 64);
+    Q_STATIC_ASSERT(static_cast<int>(Tool::LAST_ONE_DO_NOT_USE) == 65);
 
     QVector<VFormulaField> expressions;
     const QDomNodeList list = elementsByTagName(TagDetail);
@@ -2795,6 +2849,28 @@ auto VAbstractPattern::ReadMPath() const -> QString
     if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
     {
         return domElement.attribute(AttrPath);
+    }
+
+    return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::ReadSizeChartPath() const -> QString
+{
+    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        return domElement.attribute(AttrSizeChartPath);
+    }
+
+    return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::ReadSizeChartColumn() const -> QString
+{
+    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    {
+        return domElement.attribute(AttrSizeChartColumn);
     }
 
     return {};

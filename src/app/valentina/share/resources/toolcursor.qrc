@@ -58,6 +58,8 @@
         <file>toolcursor/light/true_darts_cursor@2x.png</file>
         <file>toolcursor/light/intersection_curves_cursor.png</file>
         <file>toolcursor/light/intersection_curves_cursor@2x.png</file>
+        <file>toolcursor/light/intersection_curve_line_cursor.png</file>
+        <file>toolcursor/light/intersection_curve_line_cursor@2x.png</file>
         <file>toolcursor/light/cubic_bezier_cursor.png</file>
         <file>toolcursor/light/cubic_bezier_cursor@2x.png</file>
         <file>toolcursor/light/cubic_bezier_path_cursor.png</file>
@@ -142,6 +144,8 @@
         <file>toolcursor/dark/line_cursor@2x.png</file>
         <file>toolcursor/dark/intersection_curves_cursor.png</file>
         <file>toolcursor/dark/intersection_curves_cursor@2x.png</file>
+        <file>toolcursor/dark/intersection_curve_line_cursor.png</file>
+        <file>toolcursor/dark/intersection_curve_line_cursor@2x.png</file>
         <file>toolcursor/dark/intersect_cursor.png</file>
         <file>toolcursor/dark/intersect_cursor@2x.png</file>
         <file>toolcursor/dark/insert_node_cursor.png</file>

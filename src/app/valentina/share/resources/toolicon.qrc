@@ -58,6 +58,8 @@
         <file>toolicon/light/true_darts@2x.png</file>
         <file>toolicon/light/intersection_curves.png</file>
         <file>toolicon/light/intersection_curves@2x.png</file>
+        <file>toolicon/light/intersection_curve_line.png</file>
+        <file>toolicon/light/intersection_curve_line@2x.png</file>
         <file>toolicon/light/cubic_bezier.png</file>
         <file>toolicon/light/cubic_bezier@2x.png</file>
         <file>toolicon/light/cubic_bezier_path.png</file>
@@ -132,6 +134,8 @@
         <file>toolicon/dark/line@2x.png</file>
         <file>toolicon/dark/intersection_curves.png</file>
         <file>toolicon/dark/intersection_curves@2x.png</file>
+        <file>toolicon/dark/intersection_curve_line.png</file>
+        <file>toolicon/dark/intersection_curve_line@2x.png</file>
         <file>toolicon/dark/intersect.png</file>
         <file>toolicon/dark/intersect@2x.png</file>
         <file>toolicon/dark/insert_node.png</file>

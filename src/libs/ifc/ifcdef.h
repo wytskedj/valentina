@@ -112,6 +112,7 @@ extern const QString AttrPenStyle;
 extern const QString AttrFirstArc;
 extern const QString AttrSecondArc;
 extern const QString AttrCrossPoint;
+extern const QString AttrSolution;
 extern const QString AttrVCrossPoint;
 extern const QString AttrHCrossPoint;
 extern const QString AttrAxisType;

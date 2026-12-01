@@ -70,6 +70,9 @@ public:
 
     auto LoadFile(const QString &path) -> bool;
 
+    /** Opens the size chart editor on a chart file, and returns whether it could be read. */
+    auto OpenSizeChart(const QString &path) -> bool;
+
     void UpdateWindowTitle();
 
     void SyncKnownMeasurements();
@@ -85,6 +88,7 @@ public slots:
 private slots:
     void FileNew();
     void OpenMeasurements();
+    void OpenSizeChartEditor();
     void OpenTemplate();
     void CreateFromExisting();
 

@@ -57,6 +57,8 @@ private slots:
     void IsOldFormatSplinePathDetection();
     void ConvertedSplineKeepsShape();
     void ConvertedSplinePathGetsNewAttributes();
+    // The size chart a pattern takes its measurements from survives a reload, and a pattern without one reads as empty
+    void SizeChartSourceRoundTrip();
 
 private:
     Q_DISABLE_COPY_MOVE(TST_VAbstractPattern) // NOLINT

@@ -29,6 +29,7 @@
 #include "customevents.h"
 #include "vvalentinasettings.h"
 
+#include <QStandardPaths>
 #include <QTranslator>
 #include <QWidget>
 

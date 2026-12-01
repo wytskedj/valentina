@@ -94,6 +94,7 @@ private:
     auto PointOfIntersectionArcs(const VToolRecord &record) -> QDomElement;
     auto PointOfIntersectionCircles(const VToolRecord &record) -> QDomElement;
     auto PointOfIntersectionCurves(const VToolRecord &record) -> QDomElement;
+    auto CurveLineIntersection(const VToolRecord &record) -> QDomElement;
     auto PointFromCircleAndTangent(const VToolRecord &record) -> QDomElement;
     auto PointFromArcAndTangent(const VToolRecord &record) -> QDomElement;
     auto TrueDarts(const VToolRecord &record) -> QDomElement;

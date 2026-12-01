@@ -20,10 +20,12 @@ Some commit hooks append a `Branch:` trailer and append another one when the mes
 
 Workflows run on the GitHub mirror:
 
-- `linux.yml` on pushes and pull requests to `develop`
-- `windows.yml` and `macos.yml` on pushes and pull requests to `develop` and `master`
+- `windows.yml` on pushes and pull requests to `develop` and `master`
+- `conan-outdated.yml` on a weekly schedule
 
-A source change builds Linux Qt 5 and Qt 6 (GCC and Clang), an AppImage, Sonar, two Windows Qt 6 variants, and several macOS architectures and Qt versions. macOS wall time is about two hours when those jobs are healthy. Linux and Windows usually finish within the hour. A path filter skips the build jobs when the change does not touch sources, the workflow file, or `scripts/upload_symbols.py`.
+`windows.yml` builds two Windows Qt 6 variants with MSVC and runs `valentinaTest` in both. The Linux and macOS workflows were removed: the rolling Linux container shipped a GCC whose Qt 5 headers no longer compile (`type_traits:3362: error: noexcept-expression evaluates to 'false'`), and the macOS jobs were two hours of configurations nobody here can read. The constraints those jobs were the only proof of stay listed below, because a contributor building on Linux or Qt 5 still meets them.
+
+A fork run has no signing, symbol-upload or deploy secrets, so every step that needs one is guarded by an env flag set in the job's `env:` block — `HAS_SIGNING_SECRETS`, `HAS_SYMBOL_SECRETS`, `HAS_DEPLOY_SECRETS` — and the build and `Tests` steps stay unconditional so a fork still compiles and reports. A secret cannot be read in a step's `if:`, only through `env:`; a new secret-using step has to be added to one of those flags, or the job fails at that step on the first fork run. `project.enableSigning` follows the same flag, and `signingThumbprint` gets a placeholder when the secret is absent, because an empty `property:` is a qbs parse error. A path filter skips the build jobs when the change does not touch sources, the workflow file, or `scripts/upload_symbols.py`.
 
 Push `develop` when the change is ready for that gate. Build and run the tests you can with the compilers you have. A follow-up push whose only purpose is to read an error you could have produced locally repeats the whole matrix.
 

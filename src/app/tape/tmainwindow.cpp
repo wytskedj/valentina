@@ -64,6 +64,7 @@
 #include "dialogs/dialogmdatabase.h"
 #include "dialogs/dialogmeasurementscsvcolumns.h"
 #include "dialogs/dialognewmeasurements.h"
+#include "dialogs/dialogsizechart.h"
 #include "dialogs/dialognoknownmeasurements.h"
 #include "dialogs/dialogrestrictdimension.h"
 #include "dialogs/dialogsetupmultisize.h"
@@ -626,6 +627,14 @@ void TMainWindow::FileNew()
         return;
     }
 
+    // A size chart is a document of its own, so File > New is a way into the chart editor and not
+    // only File > Size chart editor. This window keeps the document it has: nothing is reset here.
+    if (measurements.SelectedDocument() == DialogNewMeasurements::Document::SizeChart)
+    {
+        OpenSizeChartEditor();
+        return;
+    }
+
     m_mUnit = measurements.MUnit();
     m_pUnit = m_mUnit;
     m_mType = measurements.Type();
@@ -672,6 +681,26 @@ void TMainWindow::FileNew()
     MeasurementGUI();
 
     ui->actionImportFromCSV->setEnabled(true);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TMainWindow::OpenSizeChartEditor()
+{
+    DialogSizeChart dialog(this);
+    dialog.exec();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto TMainWindow::OpenSizeChart(const QString &path) -> bool
+{
+    DialogSizeChart dialog(path, this);
+    if (dialog.ChartFileName().isEmpty())
+    {
+        return false;
+    }
+
+    dialog.exec();
+    return true;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -2971,6 +3000,15 @@ void TMainWindow::SetupMenu()
     connect(ui->actionOpen, &QAction::triggered, this, &TMainWindow::OpenMeasurements);
     connect(ui->actionOpenTemplate, &QAction::triggered, this, &TMainWindow::OpenTemplate);
     connect(ui->actionCreateFromExisting, &QAction::triggered, this, &TMainWindow::CreateFromExisting);
+
+    // A size chart is its own document, not a measurement file, so it opens its own editor instead of
+    // taking a place among the measurement tabs.
+    auto *sizeChartAction = new QAction(tr("Size chart editor..."), this);
+    sizeChartAction->setObjectName(QStringLiteral("actionSizeChartEditor"));
+    sizeChartAction->setStatusTip(tr("Record a brand's size chart as a Valentina file"));
+    connect(sizeChartAction, &QAction::triggered, this, &TMainWindow::OpenSizeChartEditor);
+    ui->menuFile->insertAction(ui->actionSave, sizeChartAction);
+    ui->menuFile->insertSeparator(ui->actionSave);
 
     connect(ui->actionSave, &QAction::triggered, this, &TMainWindow::FileSave);
     m_actionShortcuts.insert(VShortcutAction::Save, ui->actionSave);
