@@ -35,6 +35,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QPair>
+#include <QSharedPointer>
 #include <QString>
 #include <QStringList>
 #include <QUuid>
@@ -93,6 +94,7 @@ enum class AxisType : qint8
 
 class VContainer;
 class VDataTool;
+class VPointF;
 class VPatternGraph;
 
 QT_WARNING_PUSH
@@ -191,6 +193,23 @@ public:
     /** @brief GradedAnchorId record id of the point every graded size is lined up on. Zero means unset. */
     auto GradedAnchorId() const -> quint32;
     void SetGradedAnchorId(quint32 id);
+
+    /**
+     * @brief GradedAnchorCandidates record ids of the history entries that are real points of @p data.
+     *
+     * The graded-size view lines every size up on one point, so a curve, an arc or a stale record must never
+     * reach the list. VContainer::GeometricObject() throws for anything that is not the requested type, so the
+     * type is decided against the container and never assumed from the history.
+     */
+    auto GradedAnchorCandidates(const VContainer *data) const -> QVector<quint32>;
+
+    /**
+     * @brief GeometricPoint the object @p id of @p data as a point, or null when it is not a point there.
+     *
+     * A missing id or another type is an ordinary miss for a caller that offers candidates, so this returns
+     * null instead of letting VExceptionBadId escape and end the program.
+     */
+    static auto GeometricPoint(const VContainer *data, quint32 id) -> QSharedPointer<VPointF>;
 
     auto SiblingNodeId(const quint32 &nodeId) const -> quint32;
 

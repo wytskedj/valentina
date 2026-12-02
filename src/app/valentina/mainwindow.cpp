@@ -65,6 +65,7 @@
 #include <thread>
 
 #include "../vpropertyexplorer/qtcolorpicker.h"
+#include "../vmisc/exception/vexception.h"
 #include "../ifc/exception/vexceptionconversionerror.h"
 #include "../ifc/exception/vexceptionemptyparameter.h"
 #include "../ifc/exception/vexceptioninvalidhistory.h"
@@ -2725,7 +2726,17 @@ void MainWindow::RunGradedSizeHelper()
 
     doc->LiteParseTree(Document::FullLiteParse);
 
-    const QJsonObject json = VGradedSizes::GeometryForCurrentSize(doc, pattern, size, anchorId, &error);
+    QJsonObject json;
+    try
+    {
+        json = VGradedSizes::GeometryForCurrentSize(doc, pattern, size, anchorId, &error);
+    }
+    catch (const VException &e)
+    { // A pattern the helper cannot read is a message for the window, not a reason to end the helper.
+        Fail(e.ErrorMessage());
+        return;
+    }
+
     if (not error.isEmpty())
     {
         Fail(error);

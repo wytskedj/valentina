@@ -61,6 +61,8 @@ private slots:
     void SizeChartSourceRoundTrip();
     // The graded size stack and its anchor point survive a reload, and a pattern without them reads as empty
     void GradedSizesRoundTrip();
+    // The anchor list must hold real points only; a curve or a stale record must not end the program
+    void GradedAnchorCandidatesSkipNonPoints();
 
 private:
     Q_DISABLE_COPY_MOVE(TST_VAbstractPattern) // NOLINT

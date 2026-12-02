@@ -31,12 +31,14 @@
 #include "../ifc/xml/vdomdocument.h"
 #include "../ifc/xml/vpatternconverter.h"
 #include "../ifc/xml/vpatterngraph.h"
+#include "../vgeometry/varc.h"
 #include "../vgeometry/vpointf.h"
 #include "../vgeometry/vspline.h"
 #include "../vgeometry/vsplinepath.h"
 #include "../vgeometry/vsplinepoint.h"
 #include "../vmisc/literals.h"
 #include "../vmisc/vabstractvalapplication.h"
+#include "../vpatterndb/vcontainer.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
 #include "../vtools/undocommands/renameobject.h"
@@ -663,4 +665,35 @@ void TST_VAbstractPattern::GradedSizesRoundTrip()
     reloaded.SetGradedAnchorId(0U);
     QCOMPARE(reloaded.GradedSizes(), QStringList());
     QCOMPARE(reloaded.GradedAnchorId(), 0U);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedAnchorCandidatesSkipNonPoints()
+{
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    const quint32 pointId = data.AddGObject(QSharedPointer<VPointF>::create(VPointF(10., 20., u"P1"_s)));
+    const quint32 arcId =
+        data.AddGObject(QSharedPointer<VArc>::create(VArc(VPointF(0., 0., u"Center"_s), 10., 0., 90.)));
+    // A history record can outlive its object: this id is in no container at all.
+    const quint32 goneId = arcId + 100;
+
+    TestDoc doc;
+    QVector<VToolRecord> *history = doc.getHistory();
+    history->append(VToolRecord(pointId, Tool::SinglePoint, 0));
+    history->append(VToolRecord(arcId, Tool::Arc, 0));
+    history->append(VToolRecord(goneId, Tool::EndLine, 0));
+
+    // A curve and a stale record must be skipped, not turned into anchors.
+    const QVector<quint32> candidates = doc.GradedAnchorCandidates(&data);
+    QCOMPARE(candidates.size(), 1);
+    QCOMPARE(candidates.at(0), pointId);
+
+    // The lookup behind that filter answers null instead of throwing VExceptionBadId out of the window.
+    QVERIFY(not VAbstractPattern::GeometricPoint(&data, pointId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, arcId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, goneId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(nullptr, pointId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, NULL_ID).isNull());
 }

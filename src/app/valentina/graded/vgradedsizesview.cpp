@@ -55,10 +55,14 @@
 #include "../ifc/xml/vtoolrecord.h"
 #include "../vformat/vsizechart.h"
 #include "../vgeometry/vpointf.h"
+#include "../vmisc/exception/vexception.h"
 #include "../vpatterndb/variables/vmeasurement.h"
 #include "../vpatterndb/vcontainer.h"
 #include "../xml/vpattern.h"
 #include "vgradedsizesengine.h"
+
+#include <exception>
+#include <utility>
 
 namespace
 {
@@ -195,7 +199,18 @@ VGradedSizesView::VGradedSizesView(VPattern *doc, VContainer *data, const QShare
 
     m_anchor = new QComboBox(this);
     m_anchor->setMinimumWidth(160);
-    FillAnchorList();
+    try
+    {
+        FillAnchorList();
+    }
+    catch (const VException &e)
+    { // A window that cannot list the anchors still opens and says why.
+        m_startupError = e.ErrorMessage();
+    }
+    catch (const std::exception &e)
+    {
+        m_startupError = QString::fromUtf8(e.what());
+    }
 
     auto *drawButton = new QPushButton(tr("Draw"), this);
     auto *closeButton = new QPushButton(tr("Close"), this);
@@ -214,7 +229,7 @@ VGradedSizesView::VGradedSizesView(VPattern *doc, VContainer *data, const QShare
 
     auto *legend = new VGradedLegend(this);
     m_legend = legend;
-    m_status = new QLabel(tr("Pick the sizes, then draw."), this);
+    m_status = new QLabel(m_startupError.isEmpty() ? tr("Pick the sizes, then draw.") : m_startupError, this);
     m_status->setWordWrap(true);
 
     auto *rightLayout = new QVBoxLayout();
@@ -251,10 +266,10 @@ auto VGradedSizesView::CurrentSize() const -> QString
 //---------------------------------------------------------------------------------------------------------------------
 auto VGradedSizesView::PointName(quint32 id) const -> QString
 {
-    const QSharedPointer<VPointF> point = m_data->GeometricObject<VPointF>(id);
+    const QSharedPointer<VPointF> point = VAbstractPattern::GeometricPoint(m_data, id);
     if (point.isNull())
     {
-        return {};
+        return QString::number(id);
     }
 
     if (QString name = point->ObjectName(); not name.isEmpty())
@@ -270,15 +285,10 @@ void VGradedSizesView::FillAnchorList()
 {
     m_anchor->clear();
 
-    const QVector<VToolRecord> *history = m_doc->getHistory();
-    for (const VToolRecord &record : *history)
+    // The history holds curves, arcs and records whose object is gone; only real points can be an anchor.
+    const QVector<quint32> candidates = m_doc->GradedAnchorCandidates(m_data);
+    for (const quint32 id : candidates)
     {
-        const quint32 id = record.GetId();
-        if (m_data->GeometricObject<VPointF>(id).isNull())
-        { // Only a point can be an anchor: the sizes are lined up on that node.
-            continue;
-        }
-
         m_anchor->addItem(PointName(id), QVariant::fromValue(id));
     }
 
@@ -334,6 +344,31 @@ void VGradedSizesView::SizeToggled()
 
 //---------------------------------------------------------------------------------------------------------------------
 void VGradedSizesView::Draw()
+{
+    // Nothing the stack needs may end the program: a bad id or a refused file has to leave the window open.
+    try
+    {
+        DrawStacked();
+    }
+    catch (const VException &e)
+    {
+        ReportFailure(e.ErrorMessage());
+    }
+    catch (const std::exception &e)
+    {
+        ReportFailure(QString::fromUtf8(e.what()));
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VGradedSizesView::ReportFailure(const QString &message)
+{
+    m_status->setText(message);
+    QMessageBox::critical(this, tr("Graded sizes"), message);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VGradedSizesView::DrawStacked()
 {
     const QStringList sizes = SelectedSizes();
     if (sizes.size() < 2)
@@ -402,7 +437,6 @@ void VGradedSizesView::Draw()
     m_status->setText(tr("%1 sizes stacked on point '%2'.").arg(m_geometry.size()).arg(PointName(AnchorId())));
     BuildScene();
 }
-
 //---------------------------------------------------------------------------------------------------------------------
 void VGradedSizesView::BuildScene()
 {
@@ -496,8 +530,21 @@ void VGradedSizesView::accept()
 {
     if (not m_chart.isNull())
     {
-        m_doc->SetGradedSizes(SelectedSizes());
-        m_doc->SetGradedAnchorId(AnchorId());
+        try
+        {
+            m_doc->SetGradedSizes(SelectedSizes());
+            m_doc->SetGradedAnchorId(AnchorId());
+        }
+        catch (const VException &e)
+        { // The choice is a convenience; an unwritten one must not close the process.
+            ReportFailure(e.ErrorMessage());
+            return;
+        }
+        catch (const std::exception &e)
+        {
+            ReportFailure(QString::fromUtf8(e.what()));
+            return;
+        }
     }
 
     QDialog::accept();

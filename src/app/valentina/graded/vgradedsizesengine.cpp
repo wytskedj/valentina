@@ -107,12 +107,12 @@ auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VCo
     Q_UNUSED(doc)
 
     QJsonObject root;
-    const QSharedPointer<VPointF> anchor = data->GeometricObject<VPointF>(anchorId);
+    const QSharedPointer<VPointF> anchor = VAbstractPattern::GeometricPoint(data, anchorId);
     if (anchor.isNull())
     {
         if (error != nullptr)
         {
-            *error = QCoreApplication::translate("VGradedSizes", "The anchor point %1 is not in the pattern.")
+            *error = QCoreApplication::translate("VGradedSizes", "The anchor point %1 is not a point of the pattern.")
                          .arg(anchorId);
         }
         return {};

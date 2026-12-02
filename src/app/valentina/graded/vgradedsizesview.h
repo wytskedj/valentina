@@ -83,11 +83,16 @@ private:
 
     QVector<VGradedSizeGeometry> m_geometry{};
 
+    /** @brief m_startupError a failure while filling the window, kept to be shown once the widgets exist. */
+    QString m_startupError{};
+
     auto SelectedSizes() const -> QStringList;
     auto AnchorId() const -> quint32;
     auto CurrentSize() const -> QString;
     void FillAnchorList();
     auto PointName(quint32 id) const -> QString;
+    void DrawStacked();
+    void ReportFailure(const QString &message);
     void BuildScene();
     auto MeasurementRows() const -> QStringList;
 };

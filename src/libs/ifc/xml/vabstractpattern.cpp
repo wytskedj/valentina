@@ -48,6 +48,8 @@
 #include "../exception/vexceptionobjecterror.h"
 #include "../ifcdef.h"
 #include "../qmuparser/qmutokenparser.h"
+#include "../vgeometry/vgobject.h"
+#include "../vgeometry/vpointf.h"
 #include "../vmisc/compatibility.h"
 #include "../vmisc/vabstractvalapplication.h"
 #include "../vpatterndb/vcontainer.h"
@@ -961,6 +963,54 @@ void VAbstractPattern::SetGradedAnchorId(quint32 id)
     else
     {
         qDebug() << "Can't save the graded anchor" << Q_FUNC_INFO;
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::GradedAnchorCandidates(const VContainer *data) const -> QVector<quint32>
+{
+    QVector<quint32> candidates;
+
+    const QVector<VToolRecord> *history = getHistory();
+    if (data == nullptr || history == nullptr)
+    {
+        return candidates;
+    }
+
+    candidates.reserve(history->size());
+    for (const VToolRecord &record : *history)
+    {
+        const quint32 id = record.GetId();
+        if (not GeometricPoint(data, id).isNull())
+        { // Only a point can be an anchor: the sizes are lined up on that node.
+            candidates.append(id);
+        }
+    }
+
+    return candidates;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::GeometricPoint(const VContainer *data, quint32 id) -> QSharedPointer<VPointF>
+{
+    if (data == nullptr || id == NULL_ID)
+    {
+        return {};
+    }
+
+    try
+    {
+        const QSharedPointer<VGObject> object = data->GetGObject(id);
+        if (object.isNull() || object->getType() != GOType::Point)
+        { // Decide the type before asking for the cast: GeometricObject<T>() throws for everything else.
+            return {};
+        }
+
+        return qSharedPointerDynamicCast<VPointF>(object);
+    }
+    catch (const VExceptionBadId &)
+    { // A history record can outlive its object. A missing candidate is ordinary, not fatal.
+        return {};
     }
 }
 
