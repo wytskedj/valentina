@@ -363,8 +363,11 @@ void VGradedSizesView::Draw()
 //---------------------------------------------------------------------------------------------------------------------
 void VGradedSizesView::ReportFailure(const QString &message)
 {
-    m_status->setText(message);
-    QMessageBox::critical(this, tr("Graded sizes"), message);
+    // The status bar holds one line; the whole text, warnings included, goes to the message box and the log.
+    const QString firstLine = message.section(u'\n', 0, 0).trimmed();
+    m_status->setText(firstLine);
+    qWarning("Graded sizes: %s", qUtf8Printable(message));
+    QMessageBox::critical(this, tr("Graded sizes"), firstLine);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -429,8 +432,7 @@ void VGradedSizesView::DrawStacked()
 
     if (m_geometry.isEmpty())
     {
-        m_status->setText(error);
-        QMessageBox::critical(this, tr("Graded sizes"), error);
+        ReportFailure(error);
         return;
     }
 

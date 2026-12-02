@@ -44,12 +44,26 @@
 #include "../ifc/xml/vabstractpattern.h"
 #include "../vformat/vsizechart.h"
 #include "../vgeometry/vpointf.h"
+#include "../vmisc/commandoptions.h"
 #include "../vpatterndb/vcontainer.h"
 #include "../vpatterndb/vpiece.h"
 
 namespace
 {
 const int helperTimeoutMs = 10 * 60 * 1000; // ten minutes per size
+
+//---------------------------------------------------------------------------------------------------------------------
+// One short number for a status label: a stack overflow is 0xC00000FD, not an essay of Qt warnings.
+auto HelperExitDescription(const QProcess &process) -> QString
+{
+    if (process.exitStatus() == QProcess::CrashExit)
+    {
+        const quint32 code = static_cast<quint32>(process.exitCode());
+        return QStringLiteral("0x%1").arg(code, 8, 16, QChar('0')).toUpper();
+    }
+
+    return QString::number(process.exitCode());
+}
 
 auto ReadJsonFile(const QString &path, QJsonObject *json, QString *error) -> bool
 {
@@ -182,16 +196,17 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &sizes
         const QString outputPath = dir.filePath(QStringLiteral("graded-size.json"));
 
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(VGradedGeometry::EnvOutput(), outputPath);
-        environment.insert(VGradedGeometry::EnvSize(), size);
-        environment.insert(VGradedGeometry::EnvAnchor(), QString::number(anchorId));
-        // The helper only draws geometry; no window, no display, no focus stealing.
+        // The helper only draws geometry; no window, no display, no focus stealing. It runs the same console
+        // path as --export, which does not build a main window at all.
         environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
 
         QProcess process;
         process.setProcessEnvironment(environment);
         process.setProcessChannelMode(QProcess::MergedChannels);
-        process.start(executable, QStringList{patternPath});
+        process.start(executable, QStringList{patternPath, QStringLiteral("--") + LONG_OPTION_GRADED_OUT,
+                                              outputPath, QStringLiteral("--") + LONG_OPTION_GRADED_SIZE, size,
+                                              QStringLiteral("--") + LONG_OPTION_GRADED_ANCHOR,
+                                              QString::number(anchorId)});
 
         if (not process.waitForStarted(helperTimeoutMs))
         {
@@ -217,12 +232,19 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &sizes
 
         if (not QFileInfo::exists(outputPath))
         {
+            // The raw log goes to the report, the label gets one line: Qt warnings must not fill a status bar.
+            const QString log = QString::fromUtf8(process.readAll());
+            qWarning("Graded sizes helper for size %s ended with %s. Output:\n%s",
+                     qUtf8Printable(size),
+                     qUtf8Printable(HelperExitDescription(process)),
+                     qUtf8Printable(log));
+
             if (error != nullptr)
             {
-                const QString log = QString::fromUtf8(process.readAll()).simplified();
-                *error = QCoreApplication::translate("VGradedSizes",
-                                                     "Size %1: the helper process wrote no geometry.\n%2")
-                             .arg(size, log.right(800));
+                *error = QCoreApplication::translate("VGradedSizes", "Size %1: the helper process wrote no geometry "
+                                                                   "(exit code %2).")
+                             .arg(size)
+                             .arg(HelperExitDescription(process));
             }
             return {};
         }

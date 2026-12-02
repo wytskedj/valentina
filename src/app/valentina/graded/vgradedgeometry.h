@@ -64,14 +64,6 @@ struct VGradedSizeGeometry
 
 namespace VGradedGeometry
 {
-/** @brief EnvOutput the file the helper process writes its JSON to. Its presence starts helper mode. */
-auto EnvOutput() -> QString;
-/** @brief EnvSize the size chart column the helper process evaluates. */
-auto EnvSize() -> QString;
-/** @brief EnvAnchor the record id of the point the graded sizes are lined up on. */
-auto EnvAnchor() -> QString;
-/** @brief EnvValue reads one of the helper variables, or an empty string when it is unset. */
-auto EnvValue(const QString &name) -> QString;
 
 auto PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>;
 

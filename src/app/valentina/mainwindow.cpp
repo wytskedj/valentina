@@ -2678,13 +2678,14 @@ void MainWindow::GradedSizes()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void MainWindow::RunGradedSizeHelper()
+void MainWindow::DoGradedSizeHelper(const VCommandLinePtr &cmd)
 {
-    const QString outputPath = VGradedGeometry::EnvValue(VGradedGeometry::EnvOutput());
-    const QString size = VGradedGeometry::EnvValue(VGradedGeometry::EnvSize());
-
-    bool anchorOk = false;
-    const quint32 anchorId = VGradedGeometry::EnvValue(VGradedGeometry::EnvAnchor()).toUInt(&anchorOk);
+    // This runs instead of --export: no main window is shown, the pattern is only read and the geometry of one
+    // size chart column is written out. Opening a pattern into the window needs a working platform plugin, and
+    // the offscreen one is not that on every machine, so the console route is the one that holds.
+    const QString outputPath = cmd->OptGradedOut();
+    const QString size = cmd->OptGradedSize();
+    const quint32 anchorId = cmd->OptGradedAnchor();
 
     auto Fail = [&outputPath](const QString &message)
     {
@@ -2702,7 +2703,7 @@ void MainWindow::RunGradedSizeHelper()
         QCoreApplication::exit(V_EX_DATAERR);
     };
 
-    if (size.isEmpty() || not anchorOk || anchorId == 0)
+    if (size.isEmpty() || anchorId == 0)
     {
         Fail(tr("The graded size request is incomplete."));
         return;
@@ -7503,7 +7504,9 @@ auto MainWindow::LoadPattern(QString fileName, const QString &customMeasureFile)
         QString fixedMPath;
 
         // See issue #976. Pattern can lost link to measurements
-        if (path.isEmpty() && doc->RequiresMeasurements())
+        // A pattern whose measurements come from a size chart column has no measurement file to link to, so the
+        // missing link is only an error when there is no chart either.
+        if (path.isEmpty() && doc->RequiresMeasurements() && doc->SizeChartPath().isEmpty())
         {
             const auto fakePath = QStringLiteral("unknown_measurements.vit");
             // Check if exist
@@ -7650,13 +7653,6 @@ auto MainWindow::LoadPattern(QString fileName, const QString &customMeasureFile)
 
         VAbstractValApplication::VApp()->setOpeningPattern(); // End opening file
         m_statusLabel->setText(QString());
-
-        // A graded-size helper run opens the pattern the way a person would, then serves the one size it
-        // was asked for and ends the process. Nothing it does reaches the document someone has open.
-        if (not VGradedGeometry::EnvValue(VGradedGeometry::EnvOutput()).isEmpty())
-        {
-            RunGradedSizeHelper();
-        }
 
         return true;
     }
@@ -8559,6 +8555,12 @@ void MainWindow::ProcessCMD()
                        qUtf8Printable(tr("Error parsing file.")),
                        qUtf8Printable(e.ErrorMessage()));
             QCoreApplication::exit(V_EX_DATAERR);
+            return;
+        }
+
+        if (cmd->IsGradedSizeHelperEnabled())
+        { // Console mode only: read the pattern, write one size's outlines, end. No window is ever shown.
+            DoGradedSizeHelper(cmd);
             return;
         }
 

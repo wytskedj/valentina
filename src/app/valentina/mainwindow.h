@@ -479,13 +479,13 @@ private:
     auto ApplySizeChart(const QString &chartPath, const QString &column, QString *error) -> bool;
 
     /**
-     * @brief RunGradedSizeHelper serves one graded size of a pattern to the window that stacks them.
+     * @brief DoGradedSizeHelper serves one graded size of a pattern to the window that stacks them.
      *
-     * It runs only when VALENTINA_GRADED_OUT is set, in the helper process the stacking window starts,
-     * writes the geometry as JSON and ends the process. The open document is the helper's own child
-     * process copy, so nothing it does reaches the document the patternmaker has open.
+     * It runs instead of the export in console mode, when --gradedOut is given: the pattern is read without a
+     * main window, one size chart column is applied, and the piece outlines of that size are written as JSON
+     * to the given file. The process then ends with V_EX_OK, or with V_EX_DATAERR after writing the error JSON.
      */
-    void RunGradedSizeHelper();
+    void DoGradedSizeHelper(const VCommandLinePtr &cmd);
 
     void ReopenFilesAfterCrash(QStringList &args);
     auto DoExport(const VCommandLinePtr &expParams) -> bool;

@@ -32,7 +32,6 @@
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QPainterPath>
-#include <QProcessEnvironment>
 #include <QPolygonF>
 #include <QStringList>
 
@@ -90,30 +89,6 @@ auto PolygonsFromJson(const QJsonValue &value) -> QVector<QPolygonF>
     return polygons;
 }
 } // namespace
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VGradedGeometry::EnvOutput() -> QString
-{
-    return QStringLiteral("VALENTINA_GRADED_OUT");
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VGradedGeometry::EnvSize() -> QString
-{
-    return QStringLiteral("VALENTINA_GRADED_SIZE");
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VGradedGeometry::EnvAnchor() -> QString
-{
-    return QStringLiteral("VALENTINA_GRADED_ANCHOR");
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VGradedGeometry::EnvValue(const QString &name) -> QString
-{
-    return QProcessEnvironment::systemEnvironment().value(name);
-}
 
 //---------------------------------------------------------------------------------------------------------------------
 auto VGradedGeometry::PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>

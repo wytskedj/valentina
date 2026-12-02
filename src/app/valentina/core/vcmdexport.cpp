@@ -197,8 +197,8 @@ auto VCommandLine::Get(const QCoreApplication &app) -> VCommandLinePtr
     instance->parser.process(app);
 
     // fixme: in case of additional options/modes which will need to disable GUI - add it here too
-    instance->isGuiEnabled =
-        not(instance->IsExportEnabled() || instance->IsTestModeEnabled() || instance->IsExportFMEnabled());
+    instance->isGuiEnabled = not(instance->IsExportEnabled() || instance->IsTestModeEnabled() ||
+                                  instance->IsExportFMEnabled() || instance->IsGradedSizeHelperEnabled());
 
     return instance;
 }
@@ -357,6 +357,47 @@ auto VCommandLine::IsTextAsPaths() const -> bool
 auto VCommandLine::IsExportOnlyDetails() const -> bool
 {
     return IsOptionSet(LONG_OPTION_EXPORTONLYDETAILS);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::IsGradedSizeHelperEnabled() const -> bool
+{
+    return IsOptionSet(LONG_OPTION_GRADED_OUT);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::OptGradedOut() const -> QString
+{
+    if (not IsGradedSizeHelperEnabled())
+    {
+        return {};
+    }
+
+    return OptionValue(LONG_OPTION_GRADED_OUT);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::OptGradedSize() const -> QString
+{
+    if (not IsGradedSizeHelperEnabled())
+    {
+        return {};
+    }
+
+    return OptionValue(LONG_OPTION_GRADED_SIZE);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::OptGradedAnchor() const -> quint32
+{
+    if (not IsGradedSizeHelperEnabled())
+    {
+        return 0;
+    }
+
+    bool ok = false;
+    const quint32 id = OptionValue(LONG_OPTION_GRADED_ANCHOR).toUInt(&ok);
+    return ok ? id : 0;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -672,6 +713,18 @@ void VCommandLine::InitCommandLineOptions()
         {LONG_OPTION_EXPORTSUCHDETAILS,
          translate("VCommandLine", "Export only details that match a piece name regex."),
          translate("VCommandLine", "The name regex")},
+
+        {LONG_OPTION_GRADED_OUT,
+         translate("VCommandLine",
+                   "Write the piece outlines of one size chart column as JSON to this file, then exit "
+                   "(graded sizes mode). Needs a pattern that carries a size chart."),
+         translate("VCommandLine", "The output file")},
+        {LONG_OPTION_GRADED_SIZE,
+         translate("VCommandLine", "The size chart column to evaluate in graded sizes mode."),
+         translate("VCommandLine", "The size")},
+        {LONG_OPTION_GRADED_ANCHOR,
+         translate("VCommandLine", "The anchor point id the graded sizes are lined up on."),
+         translate("VCommandLine", "The point id")},
 
         {LONG_OPTION_DIMENSION_A,
          translate("VCommandLine", "Set base for dimension A in the multisize measurements units (export mode)."),

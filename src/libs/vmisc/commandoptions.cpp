@@ -137,6 +137,11 @@ const QString LONG_OPTION_NEST_QUANTITY = QStringLiteral("nestQuantity");
 const QString LONG_OPTION_PREFER_ONE_SHEET_SOLUTION = QStringLiteral("preferOneSheetSolution");
 const QString LONG_OPTION_BOUNDARY_TOGETHER_WITH_NOTCHES = QStringLiteral("boundaryTogetherWithNotches");
 
+// Graded sizes helper: one pattern, one size chart column, one anchor point, one JSON file.
+const QString LONG_OPTION_GRADED_OUT = QStringLiteral("gradedOut");
+const QString LONG_OPTION_GRADED_SIZE = QStringLiteral("gradedSize");
+const QString LONG_OPTION_GRADED_ANCHOR = QStringLiteral("gradedAnchor");
+
 //---------------------------------------------------------------------------------------------------------------------
 /**
  * @brief AllKeys return list with all command line keys (short and long forms). Used for testing on conflicts.
@@ -218,5 +223,8 @@ auto AllKeys() -> QStringList
                        LONG_OPTION_LANDSCAPE_ORIENTATION,
                        LONG_OPTION_NEST_QUANTITY,
                        LONG_OPTION_PREFER_ONE_SHEET_SOLUTION,
-                       LONG_OPTION_BOUNDARY_TOGETHER_WITH_NOTCHES};
+                       LONG_OPTION_BOUNDARY_TOGETHER_WITH_NOTCHES,
+                       LONG_OPTION_GRADED_OUT,
+                       LONG_OPTION_GRADED_SIZE,
+                       LONG_OPTION_GRADED_ANCHOR};
 }
