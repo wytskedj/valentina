@@ -120,6 +120,9 @@ auto PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>;
 /** @brief GrainlineArrowName names a grainline arrow style the way the JSON spells it. */
 auto GrainlineArrowName(GrainlineArrowDirection arrow) -> QString;
 
+/** @brief GrainlineArrowFromName reads the arrow style back out of the name the JSON carries. */
+auto GrainlineArrowFromName(const QString &name) -> GrainlineArrowDirection;
+
 auto ToJson(const VGradedSizeGeometry &geometry) -> QJsonObject;
 auto FromJson(const QJsonObject &json, VGradedSizeGeometry *geometry) -> bool;
 auto ErrorFromJson(const QJsonObject &json) -> QString;

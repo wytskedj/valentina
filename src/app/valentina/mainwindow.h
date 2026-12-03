@@ -415,6 +415,17 @@ private:
     auto GradedPieceChoices() -> QVector<VGradedPieceChoice>;
     auto SelectedGradedSizes() const -> QStringList;
 
+    /**
+     * @brief GradedLayoutPieces evaluates every graded size in a helper process and turns the result into a
+     * layout detail per piece and size. It runs before the layout threads start, because the per-size geometry
+     * may only come from those helper processes.
+     */
+    auto GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>;
+
+    /** @brief LayoutDetails prepares the pattern's own details for the layout, plus the graded sizes when the
+     * dock has them switched on. */
+    auto LayoutDetails(const QVector<DetailForLayout> &details) -> QVector<VLayoutPiece>;
+
     void InitDimensionControls();
     void InitDimensionGradation(int index, const MeasurementDimension_p &dimension, const QPointer<QComboBox> &control);
     static void InitDimensionXGradation(const QVector<qreal> &bases, const DimesionLabels &labels,

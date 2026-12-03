@@ -46,9 +46,11 @@
 #include "../vformat/vsizechart.h"
 #include "../vgeometry/vpointf.h"
 #include "../vlayout/vlayoutpiece.h"
+#include "../vlayout/vlayoutpoint.h"
 #include "../vmisc/commandoptions.h"
 #include "../vmisc/def.h"
 #include "../vmisc/exception/vexception.h"
+#include "../vmisc/vabstractvalapplication.h"
 #include "../vpatterndb/vcontainer.h"
 #include "../vpatterndb/floatItemData/vgrainlinedata.h"
 #include "../vpatterndb/floatItemData/vpatternlabeldata.h"
@@ -525,4 +527,126 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &compa
     }
 
     return result;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+namespace
+{
+//---------------------------------------------------------------------------------------------------------------------
+auto ToLayoutPoints(const QPolygonF &polygon) -> QVector<VLayoutPoint>
+{
+    QVector<VLayoutPoint> points;
+    points.reserve(polygon.size());
+
+    // A closed path hands its first point back at the end; the layout closes the contour itself.
+    const qsizetype count = polygon.size() > 1 && polygon.constFirst() == polygon.constLast() ? polygon.size() - 1
+                                                                                             : polygon.size();
+    for (qsizetype i = 0; i < count; ++i)
+    {
+        points.append(VLayoutPoint(polygon.at(i)));
+    }
+
+    return points;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto ToLayoutPassmark(const VGradedPassmarkGeometry &passmark) -> VLayoutPassmark
+{
+    VLayoutPassmark mark;
+    mark.lines = passmark.lines;
+    mark.type = StringToPassmarkLineType(passmark.type);
+    mark.baseLine = passmark.lines.isEmpty() ? QLineF() : passmark.lines.constFirst();
+    return mark;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto ToLayoutGrainline(const VGradedGrainlineGeometry &grainline) -> std::optional<VPieceGrainline>
+{
+    if (not grainline.enabled)
+    {
+        return std::nullopt;
+    }
+
+    VPieceGrainline pieceGrainline(grainline.mainLine, VGradedGeometry::GrainlineArrowFromName(grainline.arrowType));
+    pieceGrainline.SetEnabled(true);
+    pieceGrainline.SetVisible(grainline.visible);
+    return pieceGrainline;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto ToLayoutParts(const VGradedPieceGeometry &geometry, const VPiece &source, const QString &size)
+    -> VLayoutPieceParts
+{
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("%1 %2").arg(geometry.name, size);
+    parts.uuid = source.GetUUID();
+    parts.gradationId = size;
+    parts.saWidth = VAbstractValApplication::VApp()->toPixel(source.GetSAWidth());
+    parts.quantity = source.GetPieceLabelData().GetQuantity();
+    parts.priority = source.GetPriority();
+    parts.seamAllowance = source.IsSeamAllowance();
+    parts.seamAllowanceBuiltIn = source.IsSeamAllowanceBuiltIn();
+    parts.hideMainPath = source.IsHideMainPath();
+    parts.forbidFlipping = source.IsForbidFlipping();
+    parts.forceFlipping = source.IsForceFlipping();
+    parts.symmetricalCopy = source.IsSymmetricalCopy();
+    parts.followGrainline = source.IsFollowGrainline();
+    parts.sewLineOnDrawing = source.IsSewLineOnDrawing();
+    parts.foldLineType = StringToFoldLineType(geometry.foldline.type);
+
+    if (not geometry.seam.isEmpty())
+    {
+        // A piece normally has one seam line; a contour split into several subpaths is not something the
+        // layout carries, and a helper writing one polygon per subpath is the case that shows it.
+        parts.contour = ToLayoutPoints(geometry.seam.constFirst());
+    }
+
+    if (not geometry.allowance.isEmpty())
+    {
+        parts.allowance = ToLayoutPoints(geometry.allowance.constFirst());
+    }
+
+    parts.passmarks.reserve(geometry.passmarks.size());
+    for (const VGradedPassmarkGeometry &passmark : geometry.passmarks)
+    {
+        parts.passmarks.append(ToLayoutPassmark(passmark));
+    }
+
+    parts.grainline = ToLayoutGrainline(geometry.grainline);
+
+    return parts;
+}
+} // namespace
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VGradedSizes::LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources)
+    -> QVector<VLayoutPiece>
+{
+    QVector<VLayoutPiece> pieces;
+    if (sources.isEmpty())
+    {
+        return pieces;
+    }
+
+    for (const VGradedSizeGeometry &size : geometry)
+    {
+        for (auto it = size.pieces.constBegin(); it != size.pieces.constEnd(); ++it)
+        {
+            if (not sources.contains(it.key()))
+            { // A piece the pattern no longer has is not laid out.
+                continue;
+            }
+
+            try
+            {
+                pieces.append(VLayoutPiece::CreateFromParts(ToLayoutParts(it.value(), sources.value(it.key()), size.size)));
+            }
+            catch (const VException &e)
+            {
+                qWarning("Graded sizes: %s", qUtf8Printable(e.ErrorMessage()));
+            }
+        }
+    }
+
+    return pieces;
 }

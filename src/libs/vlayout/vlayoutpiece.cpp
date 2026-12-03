@@ -2583,3 +2583,41 @@ auto VLayoutPiece::ConvertPassmarks(const VPiece &piece, const VContainer *patte
 
     return layoutPassmarks;
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VLayoutPiece::CreateFromParts(const VLayoutPieceParts &parts) -> VLayoutPiece
+{
+    VLayoutPiece det;
+
+    det.SetId(parts.id);
+    det.SetName(parts.name);
+    det.SetUUID(parts.uuid);
+    det.SetGradationId(parts.gradationId);
+    det.SetQuantity(parts.quantity);
+    det.SetPriority(parts.priority);
+    det.SetSAWidth(parts.saWidth);
+    det.SetForbidFlipping(parts.forbidFlipping);
+    det.SetForceFlipping(parts.forceFlipping);
+    det.SetSymmetricalCopy(parts.symmetricalCopy);
+    det.SetFollowGrainline(parts.followGrainline);
+    det.SetSewLineOnDrawing(parts.sewLineOnDrawing);
+
+    // Very important to set main path first!
+    det.SetContourPoints(parts.contour, parts.hideMainPath);
+    det.SetSeamAllowancePoints(parts.allowance, parts.seamAllowance, parts.seamAllowanceBuiltIn);
+    det.SetPassmarks(parts.passmarks);
+
+    if (det.MappedContourPath(false, false).isEmpty())
+    {
+        throw VException(tr("Piece %1 doesn't have shape.").arg(parts.name));
+    }
+
+    if (parts.grainline.has_value())
+    {
+        det.SetGrainline(*parts.grainline);
+    }
+
+    det.SetFoldLineType(parts.foldLineType);
+
+    return det;
+}

@@ -2800,6 +2800,155 @@ auto MainWindow::SelectedGradedSizes() const -> QStringList
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+//---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
+{
+    QVector<VLayoutPiece> pieces;
+    if (doc == nullptr || pattern == nullptr)
+    {
+        return pieces;
+    }
+
+    const QVector<quint32> graded = doc->GradedPieces();
+    if (graded.isEmpty())
+    { // Nothing was drawn, so the sheet keeps the pattern's own details only.
+        return pieces;
+    }
+
+    const QHash<quint32, VPiece> *patternPieces = pattern->DataPieces();
+    QHash<quint32, quint32> anchors;
+    QHash<quint32, VPiece> sources;
+    QStringList sizes;
+    for (const quint32 pieceId : graded)
+    {
+        const quint32 anchorId = doc->PieceGradedAnchorId(pieceId);
+        if (anchorId == 0 || patternPieces == nullptr || not patternPieces->contains(pieceId))
+        { // A piece that was renamed away or never had a point is not graded on the sheet either.
+            continue;
+        }
+
+        anchors.insert(pieceId, anchorId);
+        sources.insert(pieceId, patternPieces->value(pieceId));
+
+        for (const QString &size : doc->PieceGradedSizes(pieceId))
+        {
+            if (not sizes.contains(size))
+            {
+                sizes.append(size);
+            }
+        }
+    }
+
+    if (anchors.isEmpty() || sizes.size() < 2)
+    {
+        return pieces;
+    }
+
+    if (m_gradedPanel != nullptr)
+    { // The ticks in the dock are what the person sees, so they win over what the file remembers.
+        const QStringList chosen = m_gradedPanel->SelectedSizes();
+        if (chosen.size() >= 2)
+        {
+            sizes = chosen;
+        }
+    }
+
+    // The pattern's own size is already on the sheet as the detail it was drawn as.
+    sizes.removeAll(doc->SizeChartColumn());
+    if (sizes.isEmpty())
+    {
+        return pieces;
+    }
+
+    if (doc->IsModified())
+    {
+        if (error != nullptr)
+        {
+            *error = tr("The pattern has unsaved changes. The graded sizes are read from the file on disk, "
+                        "so save it first.");
+        }
+        return pieces;
+    }
+
+    const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+    const QString chartPath = AbsoluteMPath(patternPath, doc->SizeChartPath());
+    QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, error);
+    if (chart.isNull())
+    {
+        return pieces;
+    }
+
+    QStringList rows;
+    const QMap<QString, QSharedPointer<VMeasurement>> measurements = pattern->DataMeasurements();
+    for (auto it = measurements.constBegin(); it != measurements.constEnd(); ++it)
+    {
+        rows.append(it.key());
+    }
+
+    for (const QString &size : sizes)
+    {
+        const QStringList missing = VGradedSizes::MissingValues(*chart, rows, size);
+        if (not missing.isEmpty())
+        {
+            if (error != nullptr)
+            {
+                *error = tr("Size '%1' has no value for: %2.").arg(size, missing.join(QStringLiteral(", ")));
+            }
+            return {};
+        }
+    }
+
+    QStringList companionFiles;
+    for (const QString &companion : {doc->SizeChartPath(), doc->MPath()})
+    {
+        if (not companion.isEmpty())
+        {
+            companionFiles.append(companion);
+        }
+    }
+
+    const QVector<VGradedSizeGeometry> geometry =
+        VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchors, error);
+
+    return VGradedSizes::LayoutPieces(geometry, sources);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::LayoutDetails(const QVector<DetailForLayout> &details) -> QVector<VLayoutPiece>
+{
+    QVector<VLayoutPiece> listDetails = PrepareDetailsForLayout(details);
+
+    if (m_gradedPanel != nullptr && not m_gradedPanel->IncludeInLayout())
+    {
+        return listDetails;
+    }
+
+    QString error;
+    QVector<VLayoutPiece> graded;
+    try
+    {
+        graded = GradedLayoutPieces(&error);
+    }
+    catch (const VException &e)
+    {
+        // A graded size that cannot be built never takes the pattern's own details off the sheet.
+        qWarning("Graded sizes: %s", qUtf8Printable(e.ErrorMessage()));
+        error = e.ErrorMessage();
+    }
+
+    if (graded.isEmpty())
+    {
+        if (not error.isEmpty())
+        {
+            qWarning("Graded sizes: %s", qUtf8Printable(error));
+        }
+        return listDetails;
+    }
+
+    listDetails += graded;
+    return listDetails;
+}
+
 void MainWindow::RefreshGradedSizesDock()
 {
     if (m_gradedPanel == nullptr)
@@ -5137,7 +5286,7 @@ void MainWindow::ActionLayout(bool checked)
 
     try
     {
-        listDetails = PrepareDetailsForLayout(details);
+        listDetails = LayoutDetails(details);
     }
     catch (VException &e)
     {
@@ -5349,7 +5498,7 @@ void MainWindow::on_actionCreateManualLayout_triggered()
         QVector<VLayoutPiece> listDetails;
         try
         {
-            listDetails = PrepareDetailsForLayout(detailsInLayout);
+            listDetails = LayoutDetails(detailsInLayout);
         }
         catch (VException &e)
         {
@@ -5433,7 +5582,7 @@ void MainWindow::on_actionUpdateManualLayout_triggered()
         QVector<VLayoutPiece> listDetails;
         try
         {
-            listDetails = PrepareDetailsForLayout(detailsInLayout);
+            listDetails = LayoutDetails(detailsInLayout);
         }
         catch (VException &e)
         {
@@ -8260,7 +8409,7 @@ void MainWindow::ExportDetailsAs(bool checked)
     QVector<VLayoutPiece> listDetails;
     try
     {
-        listDetails = PrepareDetailsForLayout(detailsInLayout);
+        listDetails = LayoutDetails(detailsInLayout);
     }
     catch (VException &e)
     {
@@ -8580,7 +8729,7 @@ auto MainWindow::DoExport(const VCommandLinePtr &expParams) -> bool
     }
     try
     {
-        listDetails = PrepareDetailsForLayout(details);
+        listDetails = LayoutDetails(details);
     }
     catch (const VException &e)
     {

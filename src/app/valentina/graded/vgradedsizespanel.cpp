@@ -52,6 +52,10 @@ VGradedSizesPanel::VGradedSizesPanel(QWidget *parent)
     m_draw = new QPushButton(tr("Draw"), this);
     auto *clear = new QPushButton(tr("Clear"), this);
 
+    m_layout = new QCheckBox(tr("Put the graded sizes on the layout sheet"), this);
+    m_layout->setChecked(true);
+    m_layout->setToolTip(tr("Every graded size becomes its own detail when a layout is generated or exported."));
+
     m_status = new QLabel(m_hint, this);
     m_status->setWordWrap(true);
 
@@ -68,6 +72,7 @@ VGradedSizesPanel::VGradedSizesPanel(QWidget *parent)
     layout->addWidget(m_sizes, 1);
     layout->addWidget(new QLabel(tr("Pieces and their anchor points"), this));
     layout->addLayout(m_piecesLayout);
+    layout->addWidget(m_layout);
     layout->addLayout(buttons);
     layout->addWidget(m_status);
 
@@ -238,4 +243,10 @@ auto VGradedSizesPanel::SelectedPieces() const -> QHash<quint32, quint32>
 void VGradedSizesPanel::SizeToggled()
 {
     m_status->setText(m_hint);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VGradedSizesPanel::IncludeInLayout() const -> bool
+{
+    return m_layout != nullptr && m_layout->isChecked();
 }

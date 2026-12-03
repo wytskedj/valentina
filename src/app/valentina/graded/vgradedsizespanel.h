@@ -88,6 +88,9 @@ public:
     /** @brief SelectedPieces the graded pieces and the point each one is lined up on. */
     auto SelectedPieces() const -> QHash<quint32, quint32>;
 
+    /** @brief IncludeInLayout whether the graded sizes go onto the layout sheet as extra details. */
+    auto IncludeInLayout() const -> bool;
+
 signals:
     void DrawRequested();
     void ClearRequested();
@@ -109,6 +112,7 @@ private:
 
     QListWidget *m_sizes{nullptr};
     QPushButton *m_draw{nullptr};
+    QCheckBox *m_layout{nullptr};
     QLabel *m_status{nullptr};
     QVBoxLayout *m_piecesLayout{nullptr};
     QVector<Row> m_rows{};

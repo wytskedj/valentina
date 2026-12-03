@@ -194,6 +194,26 @@ auto VGradedGeometry::GrainlineArrowName(GrainlineArrowDirection arrow) -> QStri
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VGradedGeometry::GrainlineArrowFromName(const QString &name) -> GrainlineArrowDirection
+{
+    static const QHash<QString, GrainlineArrowDirection> arrows{
+        {QStringLiteral("twoWaysUpDown"), GrainlineArrowDirection::twoWaysUpDown},
+        {QStringLiteral("oneWayUp"), GrainlineArrowDirection::oneWayUp},
+        {QStringLiteral("oneWayDown"), GrainlineArrowDirection::oneWayDown},
+        {QStringLiteral("fourWays"), GrainlineArrowDirection::fourWays},
+        {QStringLiteral("twoWaysUpLeft"), GrainlineArrowDirection::twoWaysUpLeft},
+        {QStringLiteral("twoWaysUpRight"), GrainlineArrowDirection::twoWaysUpRight},
+        {QStringLiteral("twoWaysDownLeft"), GrainlineArrowDirection::twoWaysDownLeft},
+        {QStringLiteral("twoWaysDownRight"), GrainlineArrowDirection::twoWaysDownRight},
+        {QStringLiteral("threeWaysUpDownLeft"), GrainlineArrowDirection::threeWaysUpDownLeft},
+        {QStringLiteral("threeWaysUpDownRight"), GrainlineArrowDirection::threeWaysUpDownRight},
+        {QStringLiteral("threeWaysUpLeftRight"), GrainlineArrowDirection::threeWaysUpLeftRight},
+        {QStringLiteral("threeWaysDownLeftRight"), GrainlineArrowDirection::threeWaysDownLeftRight}};
+
+    return arrows.value(name, GrainlineArrowDirection::twoWaysUpDown);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VGradedGeometry::PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>
 {
     const QList<QPolygonF> subpaths = path.toSubpathPolygons();

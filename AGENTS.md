@@ -92,6 +92,8 @@ valentina <file>.val --basename X --destination <dir> --format 0 --exportOnlyDet
 
 A graduated curve is one curve whose offset width varies along its length. A parallel curve is one curve at one constant distance.
 
+Another size of a piece reaches the layout as pre-computed paths, not as a `VPiece`. `VPiece::MainPathPoints` and `SeamAllowancePoints` always recompute from the nodes and cache nothing, so a `VPiece` filled with the graded size's polylines would hand the layout the pattern's own size again. `VLayoutPieceParts` plus `VLayoutPiece::CreateFromParts` (`src/libs/vlayout/vlayoutpiece.h`) take contour, allowance, passmarks, grainline and fold line as they are, and `MainWindow::LayoutDetails` wraps `PrepareDetailsForLayout` at every layout call site to append them. Those paths come from the helper process that `MainWindow::DoGradedSizeHelper` also uses, and only from it: qmuparser is not thread-safe across pieces, so a size is never evaluated inside the layout threads. The pattern's own size is not duplicated on the sheet; a graded detail is named `"<piece> <size>"` and carries no printed label text, because a piece label resolves its size field from the document.
+
 ## Operations, names, and undo
 
 Move, rotate, and flip connect `NeedFullParsing` with `Qt::QueuedConnection` so the reparse does not delete the tool while Apply is still on the stack. The queued full parse clears the scene and recreates the tool from XML. The options dialog stays open, parented to the main window, and its connections to the old tool are dead. A second Apply does nothing.

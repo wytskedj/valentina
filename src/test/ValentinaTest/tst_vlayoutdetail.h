@@ -39,6 +39,7 @@ public:
 
 private slots:
     void RemoveDublicates() const;
+    void CreateFromParts() const;
 
 private:
     void Case1() const;

@@ -40,7 +40,10 @@
 
 #include "vgradedgeometry.h"
 
+#include "../vlayout/vlayoutpiece.h"
+
 class VAbstractPattern;
+class VPiece;
 class VContainer;
 class VSizeChart;
 
@@ -76,6 +79,18 @@ auto Evaluate(const QString &patternPath, const QStringList &companionFiles, con
               const QHash<quint32, quint32> &anchors, QString *error,
               const std::function<bool(const QString &size)> &progress = {})
     -> QVector<VGradedSizeGeometry>;
+
+/**
+ * @brief LayoutPieces turns the geometry of every graded size into a layout detail, one per piece and
+ * size, so the sheet and the exports carry the sizes next to the pattern's own detail. The paths are already
+ * computed, so this reads no formula and no container: it may run on the GUI thread before the layout starts,
+ * which is the only place those numbers may come from.
+ *
+ * @p sources holds the pattern's own piece for every graded piece id, so the new detail keeps the seam
+ * allowance width, the margins and the layout flags of the piece it came from.
+ */
+auto LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources)
+    -> QVector<VLayoutPiece>;
 } // namespace VGradedSizes
 
 #endif // VGRADEDSIZESENGINE_H

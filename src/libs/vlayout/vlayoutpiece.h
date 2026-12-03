@@ -41,6 +41,7 @@
 #include <QtGlobal>
 
 #include "../vmisc/typedef.h"
+#include "../vgeometry/vgeometrydef.h"
 #include "../vwidgets/vpiecegrainline.h"
 #include "qpainterpath.h"
 #include "vabstractpiece.h"
@@ -64,6 +65,36 @@ QT_WARNING_PUSH
 QT_WARNING_DISABLE_GCC("-Wsuggest-final-types")
 QT_WARNING_DISABLE_GCC("-Wsuggest-final-methods")
 
+/**
+ * @brief The VLayoutPieceParts struct carries the geometry of one layout detail that was already worked out
+ * somewhere else: a piece at another graded size, whose seam line and seam allowance a helper process
+ * computed with its own measurements. Nothing here is a formula, so nothing is evaluated while the layout
+ * runs.
+ */
+struct VLayoutPieceParts
+{
+    QString name{};
+    QUuid uuid{};
+    vidtype id{NULL_ID};
+    QString gradationId{};
+    qreal saWidth{0};
+    quint16 quantity{1};
+    uint priority{0};
+    bool seamAllowance{true};
+    bool seamAllowanceBuiltIn{false};
+    bool hideMainPath{false};
+    bool forbidFlipping{false};
+    bool forceFlipping{false};
+    bool symmetricalCopy{false};
+    bool followGrainline{false};
+    bool sewLineOnDrawing{false};
+    QVector<VLayoutPoint> contour{};
+    QVector<VLayoutPoint> allowance{};
+    QVector<VLayoutPassmark> passmarks{};
+    std::optional<VPieceGrainline> grainline{};
+    FoldLineType foldLineType{FoldLineType::None};
+};
+
 class VLayoutPiece : public VAbstractPiece
 {
     Q_DECLARE_TR_FUNCTIONS(VLayoutPiece) // NOLINT
@@ -80,6 +111,12 @@ public:
     auto operator=(VLayoutPiece &&detail) noexcept -> VLayoutPiece &;
 
     static auto Create(const VPiece &piece, vidtype id, const VContainer *pattern, bool buffer = false) -> VLayoutPiece;
+
+    /**
+     * @brief CreateFromParts builds a layout detail out of paths that are already computed. It evaluates no
+     * formula and reads no container, so it is safe to call before the layout threads start.
+     */
+    static auto CreateFromParts(const VLayoutPieceParts &parts) -> VLayoutPiece;
     static auto ConvertPassmarks(const VPiece &piece, const VContainer *pattern) -> QVector<VLayoutPassmark>;
 
     auto GetUniqueID() const -> QString override;
@@ -261,7 +298,6 @@ public:
     auto LineMatrix(const QPointF &topLeft, qreal angle, const QPointF &linePos, qreal maxLineWidth) const
         -> QTransform;
 
-protected:
     void SetGrainline(const VPieceGrainline &grainline);
 
 private:

@@ -197,3 +197,45 @@ QVector<QPointF> TST_VLayoutDetail::OutputPointsCase3() const //-V524
 
     return points;
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VLayoutDetail::CreateFromParts() const
+{
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail 2");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("2");
+    parts.saWidth = 10;
+    parts.quantity = 2;
+    parts.contour = {VLayoutPoint(0, 0), VLayoutPoint(100, 0), VLayoutPoint(100, 200), VLayoutPoint(0, 200)};
+    parts.allowance = {VLayoutPoint(-10, -10), VLayoutPoint(110, -10), VLayoutPoint(110, 210),
+                       VLayoutPoint(-10, 210)};
+    parts.foldLineType = FoldLineType::TwoArrows;
+
+    VLayoutPassmark passmark;
+    passmark.lines = {QLineF(0, 0, 0, -20), QLineF(-5, 0, 5, 0)};
+    passmark.type = PassmarkLineType::TwoLines;
+    passmark.baseLine = passmark.lines.constFirst();
+    parts.passmarks = {passmark};
+
+    VPieceGrainline grainline(QLineF(50, 10, 50, 190), GrainlineArrowDirection::oneWayUp);
+    grainline.SetEnabled(true);
+    parts.grainline = grainline;
+
+    const VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+    QCOMPARE(piece.GetName(), QStringLiteral("Detail 2"));
+    QCOMPARE(piece.GetId(), static_cast<vidtype>(9));
+    QCOMPARE(piece.GetUniqueID(), parts.uuid.toString() + QStringLiteral("_2"));
+    QCOMPARE(piece.GetSAWidth(), 10.0);
+    QCOMPARE(piece.GetQuantity(), static_cast<quint16>(2));
+    QCOMPARE(piece.GetContourPoints().size(), 4);
+    QCOMPARE(piece.GetSeamAllowancePoints().size(), 4);
+    QCOMPARE(piece.GetPassmarks().size(), 1);
+    QCOMPARE(piece.GetPassmarks().constFirst().lines.size(), 2);
+    QCOMPARE(piece.GetPassmarks().constFirst().type, PassmarkLineType::TwoLines);
+    QVERIFY(piece.IsGrainlineEnabled());
+    QCOMPARE(piece.GetGrainlineMainLine(), QLineF(50, 10, 50, 190));
+    QCOMPARE(piece.GetFoldLineType(), FoldLineType::TwoArrows);
+}
