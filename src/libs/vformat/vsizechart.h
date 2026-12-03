@@ -84,6 +84,13 @@ public:
 
     auto HasValue(const QString &name, const QString &size) const -> bool;
     auto Value(const QString &name, const QString &size) const -> qreal;
+
+    /**
+     * @brief MissingRows names the rows of this chart that have no value for @p size. Only rows the chart
+     * declares are judged: a measurement the chart never heard of keeps whatever the pattern holds for it, so it
+     * is never reported here. A row with a formula needs no value of its own, because the other rows compute it.
+     */
+    auto MissingRows(const QString &size) const -> QStringList;
     void SetValue(const QString &name, const QString &size, qreal value);
     void RemoveValue(const QString &name, const QString &size);
 

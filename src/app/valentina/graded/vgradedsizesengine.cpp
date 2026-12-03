@@ -225,22 +225,20 @@ auto PrepareWorkCopy(const QString &patternPath, const QStringList &companionFil
 } // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizes::MissingValues(const VSizeChart &chart, const QStringList &rows, const QString &size) -> QStringList
+auto VGradedSizes::CheckSizes(const VSizeChart &chart, const QStringList &sizes) -> QString
 {
-    QStringList missing;
-    for (const QString &row : rows)
+    for (const QString &size : sizes)
     {
-        if (not chart.Formula(row).simplified().isEmpty())
-        { // A row computed from the other rows needs no value of its own.
-            continue;
-        }
-
-        if (not chart.HasValue(row, size))
+        // The chart is the only judge of its own rows; a pattern measurement it does not declare is left alone.
+        const QStringList missing = chart.MissingRows(size);
+        if (not missing.isEmpty())
         {
-            missing.append(row);
+            return QCoreApplication::translate("VGradedSizes", "Size '%1' has no value for: %2.")
+                .arg(size, missing.join(QStringLiteral(", ")));
         }
     }
-    return missing;
+
+    return {};
 }
 
 //---------------------------------------------------------------------------------------------------------------------

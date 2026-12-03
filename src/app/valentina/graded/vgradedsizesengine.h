@@ -50,10 +50,12 @@ class VSizeChart;
 namespace VGradedSizes
 {
 /**
- * @brief MissingValues names the measurement rows the pattern uses that the chosen size column has
- * no value for. A size with a hole in it is refused, never drawn from zeroes.
+ * @brief CheckSizes refuses a size the chart cannot fill, and says nothing about the rest. Only the rows the
+ * chart declares are judged: a measurement it never heard of keeps whatever the pattern holds for it, so it is
+ * not an error. The text is one line, ready for the status bar; empty means every chosen size can be drawn. This
+ * is the one place the rule lives, used by the piece dialog and by the layout.
  */
-auto MissingValues(const VSizeChart &chart, const QStringList &rows, const QString &size) -> QStringList;
+auto CheckSizes(const VSizeChart &chart, const QStringList &sizes) -> QString;
 
 /**
  * @brief GeometryForCurrentSize reads the seeded geometry out of a parsed pattern. Only a process

@@ -2766,22 +2766,10 @@ void MainWindow::GradePiece(quint32 pieceId)
             return;
         }
 
-        QStringList rows;
-        const QMap<QString, QSharedPointer<VMeasurement>> measurements = pattern->DataMeasurements();
-        for (auto it = measurements.constBegin(); it != measurements.constEnd(); ++it)
+        if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
         {
-            rows.append(it.key());
-        }
-
-        for (const QString &size : sizes)
-        {
-            const QStringList missing = VGradedSizes::MissingValues(*chart, rows, size);
-            if (not missing.isEmpty())
-            {
-                ReportGradedFailure(tr("Size '%1' has no value for: %2. Nothing was drawn.")
-                                        .arg(size, missing.join(QStringLiteral(", "))));
-                return;
-            }
+            ReportGradedFailure(tr("%1 Nothing was drawn.").arg(missing));
+            return;
         }
 
         QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -3008,24 +2996,13 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
         return pieces;
     }
 
-    QStringList rows;
-    const QMap<QString, QSharedPointer<VMeasurement>> measurements = pattern->DataMeasurements();
-    for (auto it = measurements.constBegin(); it != measurements.constEnd(); ++it)
+    if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
     {
-        rows.append(it.key());
-    }
-
-    for (const QString &size : sizes)
-    {
-        const QStringList missing = VGradedSizes::MissingValues(*chart, rows, size);
-        if (not missing.isEmpty())
+        if (error != nullptr)
         {
-            if (error != nullptr)
-            {
-                *error = tr("Size '%1' has no value for: %2.").arg(size, missing.join(QStringLiteral(", ")));
-            }
-            return {};
+            *error = missing;
         }
+        return {};
     }
 
     QStringList companionFiles;
