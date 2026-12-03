@@ -65,6 +65,7 @@
 #include "tst_vlockguard.h"
 #include "tst_vmeasurements.h"
 #include "tst_vsizechart.h"
+#include "tst_vgradedpiecedialog.h"
 #include "tst_vpiece.h"
 #include "tst_vpointf.h"
 #include "tst_vaccounttoken.h"
@@ -160,6 +161,7 @@ auto main(int argc, char **argv) -> int
     ASSERT_TEST(new TST_QmuTokenParser());
     ASSERT_TEST(new TST_VMeasurements());
     ASSERT_TEST(new TST_VSizeChart());
+    ASSERT_TEST(new TST_VGradedPieceDialog());
     ASSERT_TEST(new TST_VDomDocument());
     ASSERT_TEST(new TST_VLockGuard());
     ASSERT_TEST(new TST_VCommonSettings());

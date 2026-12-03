@@ -105,6 +105,8 @@ VTestApp {
         "tst_qmutokenparser.cpp",
         "tst_vmeasurements.cpp",
         "tst_vsizechart.cpp",
+        "tst_vgradedpiecedialog.cpp",
+        "tst_vgradedpiecedialog.h",
         "tst_vdomdocument.cpp",
         "tst_vdomdocument.h",
         "tst_vasyncfileio.cpp",
@@ -176,6 +178,15 @@ VTestApp {
         "tst_vlabelarrangeengine.cpp",
         "tst_vlabelarrangeengine.h",
     ]
+
+    Group {
+        name: "Graded piece dialog"
+        prefix: "../../app/valentina/graded/"
+        files: [
+            "vgradedpiecedialog.cpp",
+            "vgradedpiecedialog.h"
+        ]
+    }
 
     Group {
         name: "Test data"

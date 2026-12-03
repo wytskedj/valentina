@@ -89,7 +89,9 @@ VGradedPieceDialog::VGradedPieceDialog(const QString &pieceName, const QStringLi
             connect(box, &QCheckBox::toggled, this, &VGradedPieceDialog::UpdateOkState);
         }
 
-        box->setProperty("size", size);
+        // Not "size": QWidget already has a Q_PROPERTY of that name, and a QString never converts to its QSize,
+        // so the write was dropped and every reader got an empty string back.
+        box->setProperty(GradedSizeProperty, size);
         m_boxes.append(box);
         rowsLayout->addWidget(box);
     }
@@ -147,7 +149,7 @@ auto VGradedPieceDialog::SelectedSizes() const -> QStringList
     {
         if (box->isChecked())
         {
-            sizes.append(box->property("size").toString());
+            sizes.append(box->property(GradedSizeProperty).toString());
         }
     }
 

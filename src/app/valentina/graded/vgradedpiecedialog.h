@@ -80,6 +80,9 @@ public:
 private:
     Q_DISABLE_COPY_MOVE(VGradedPieceDialog) // NOLINT
 
+    /** @brief GradedSizeProperty names the column on a size box. QWidget already owns a "size" property. */
+    static constexpr auto GradedSizeProperty = "gradedSize";
+
     QVector<QCheckBox *> m_boxes{};
     QStringList m_sizes{};
     QString m_currentSize{};
