@@ -32,24 +32,71 @@
 
 #include <QHash>
 #include <QJsonObject>
+#include <QLineF>
 #include <QPointF>
 #include <QPolygonF>
 #include <QString>
 #include <QVector>
 #include <QtGlobal>
 
+#include "../vpatterndb/floatItemData/floatitemdef.h"
+
 class QJsonValue;
 class QPainterPath;
 
 /**
+ * @brief The VGradedPassmarkGeometry struct holds one passmark as the detail view draws it: the lines of
+ * the mark, its type and the angle it leaves the piece at.
+ */
+struct VGradedPassmarkGeometry
+{
+    QString type{};
+    QString angle{};
+    quint32 node{0};
+    QVector<QLineF> lines{};
+};
+
+/**
+ * @brief The VGradedGrainlineGeometry struct holds the grainline of a piece: the main line, the arrow
+ * style and the arrow ends as polygons.
+ */
+struct VGradedGrainlineGeometry
+{
+    bool enabled{false};
+    bool visible{false};
+    QString arrowType{};
+    QLineF mainLine{};
+    QVector<QPolygonF> arrows{};
+};
+
+/**
+ * @brief The VGradedFoldLineGeometry struct holds the fold line of a piece: the line the piece is folded
+ * on, the mark's style and whether the detail view shows it.
+ */
+struct VGradedFoldLineGeometry
+{
+    QString type{};
+    bool visible{false};
+    QLineF line{};
+};
+
+/**
  * @brief The VGradedPieceGeometry struct holds one piece at one size: the seam line and the seam
- * allowance, both flattened to polylines so they survive a process boundary.
+ * allowance, both flattened to polylines so they survive a process boundary, and the marks the detail
+ * view draws on top of them.
  */
 struct VGradedPieceGeometry
 {
+    QString name{};
     QVector<QPolygonF> seam{};
     QVector<QPolygonF> allowance{};
+    QVector<VGradedPassmarkGeometry> passmarks{};
+    VGradedGrainlineGeometry grainline{};
+    VGradedFoldLineGeometry foldline{};
 };
+
+/** @brief gradedGeometryVersion the version of the JSON the helper writes and the window reads. */
+constexpr int gradedGeometryVersion = 2;
 
 /**
  * @brief The VGradedSizeGeometry struct holds every piece of the pattern evaluated for one size,
@@ -66,6 +113,9 @@ namespace VGradedGeometry
 {
 
 auto PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>;
+
+/** @brief GrainlineArrowName names a grainline arrow style the way the JSON spells it. */
+auto GrainlineArrowName(GrainlineArrowDirection arrow) -> QString;
 
 auto ToJson(const VGradedSizeGeometry &geometry) -> QJsonObject;
 auto FromJson(const QJsonObject &json, VGradedSizeGeometry *geometry) -> bool;

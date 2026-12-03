@@ -37,7 +37,6 @@
 
 #include <QDoubleSpinBox>
 #include <QPointer>
-
 namespace Ui
 {
 class MainWindow;
@@ -62,6 +61,11 @@ class Quuid;
 class VBackgroundImageItem;
 class VBackgroundImageControls;
 class VWidgetBackgroundImages;
+struct VGradedAnchor;
+class VGradedSizesPanel;
+class VGradedSizesOverlay;
+class VGradedSizesLegend;
+class QDockWidget;
 namespace VPE
 {
 class QtColorPicker;
@@ -253,6 +257,8 @@ private slots:
     void ShowMeasurements();
     void LoadSizeChart();
     void GradedSizes();
+    void DrawGradedSizes();
+    void ClearGradedSizes();
     void MeasurementsChanged(const QString &path);
     void SyncMeasurements();
     void MeasurementsSyncTimerTimeout();
@@ -394,6 +400,18 @@ private:
 
     /** @brief m_actionGradedSizes menu entry that stacks several size chart columns in one view. */
     QAction *m_actionGradedSizes{nullptr};
+
+    /** @brief m_dockGradedSizes holds the graded sizes controls while the detail view is shown. */
+    QDockWidget *m_dockGradedSizes{nullptr};
+    VGradedSizesPanel *m_gradedPanel{nullptr};
+    VGradedSizesOverlay *m_gradedOverlay{nullptr};
+    VGradedSizesLegend *m_gradedLegend{nullptr};
+
+    auto EnsureGradedSizesDock() -> VGradedSizesPanel *;
+    void RefreshGradedSizesDock();
+    void ShowGradedOverlay();
+    void ReportGradedFailure(const QString &message);
+    auto GradedAnchorCandidates(const VSizeChart &chart) -> QVector<VGradedAnchor>;
 
     void InitDimensionControls();
     void InitDimensionGradation(int index, const MeasurementDimension_p &dimension, const QPointer<QComboBox> &control);

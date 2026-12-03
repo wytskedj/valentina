@@ -35,6 +35,8 @@
 #include <QPolygonF>
 #include <QStringList>
 
+#include "../vpatterndb/floatItemData/floatitemdef.h"
+
 namespace
 {
 auto PolygonToJson(const QPolygonF &polygon) -> QJsonArray
@@ -88,7 +90,108 @@ auto PolygonsFromJson(const QJsonValue &value) -> QVector<QPolygonF>
     }
     return polygons;
 }
+
+auto LineToJson(const QLineF &line) -> QJsonArray
+{
+    QJsonArray pair;
+    pair.append(line.x1());
+    pair.append(line.y1());
+    pair.append(line.x2());
+    pair.append(line.y2());
+    return pair;
+}
+
+auto LineFromJson(const QJsonValue &value) -> QLineF
+{
+    const QJsonArray line = value.toArray();
+    if (line.size() != 4)
+    {
+        return {};
+    }
+
+    return {line.at(0).toDouble(), line.at(1).toDouble(), line.at(2).toDouble(), line.at(3).toDouble()};
+}
+
+auto LinesToJson(const QVector<QLineF> &lines) -> QJsonArray
+{
+    QJsonArray array;
+    for (const QLineF &line : lines)
+    {
+        array.append(LineToJson(line));
+    }
+    return array;
+}
+
+auto LinesFromJson(const QJsonValue &value) -> QVector<QLineF>
+{
+    QVector<QLineF> lines;
+    const QJsonArray array = value.toArray();
+    lines.reserve(array.size());
+    for (const QJsonValue &line : array)
+    {
+        lines.append(LineFromJson(line));
+    }
+    return lines;
+}
+
+auto PassmarkToJson(const VGradedPassmarkGeometry &passmark) -> QJsonObject
+{
+    QJsonObject object;
+    object.insert(QStringLiteral("type"), passmark.type);
+    object.insert(QStringLiteral("angle"), passmark.angle);
+    object.insert(QStringLiteral("node"), static_cast<qint64>(passmark.node));
+    object.insert(QStringLiteral("lines"), LinesToJson(passmark.lines));
+    return object;
+}
+
+auto PassmarkFromJson(const QJsonObject &object) -> VGradedPassmarkGeometry
+{
+    VGradedPassmarkGeometry passmark;
+    passmark.type = object.value(QStringLiteral("type")).toString();
+    passmark.angle = object.value(QStringLiteral("angle")).toString();
+    passmark.node = static_cast<quint32>(object.value(QStringLiteral("node")).toDouble());
+    passmark.lines = LinesFromJson(object.value(QStringLiteral("lines")));
+    return passmark;
+}
+
 } // namespace
+
+//---------------------------------------------------------------------------------------------------------------------
+/** @brief GrainlineArrowName names a grainline arrow style so the JSON stays readable without the enum. */
+auto VGradedGeometry::GrainlineArrowName(GrainlineArrowDirection arrow) -> QString
+{
+    switch (arrow)
+    {
+        case GrainlineArrowDirection::twoWaysUpDown:
+            return QStringLiteral("twoWaysUpDown");
+        case GrainlineArrowDirection::oneWayUp:
+            return QStringLiteral("oneWayUp");
+        case GrainlineArrowDirection::oneWayDown:
+            return QStringLiteral("oneWayDown");
+        case GrainlineArrowDirection::fourWays:
+            return QStringLiteral("fourWays");
+        case GrainlineArrowDirection::twoWaysUpLeft:
+            return QStringLiteral("twoWaysUpLeft");
+        case GrainlineArrowDirection::twoWaysUpRight:
+            return QStringLiteral("twoWaysUpRight");
+        case GrainlineArrowDirection::twoWaysDownLeft:
+            return QStringLiteral("twoWaysDownLeft");
+        case GrainlineArrowDirection::twoWaysDownRight:
+            return QStringLiteral("twoWaysDownRight");
+        case GrainlineArrowDirection::threeWaysUpDownLeft:
+            return QStringLiteral("threeWaysUpDownLeft");
+        case GrainlineArrowDirection::threeWaysUpDownRight:
+            return QStringLiteral("threeWaysUpDownRight");
+        case GrainlineArrowDirection::threeWaysUpLeftRight:
+            return QStringLiteral("threeWaysUpLeftRight");
+        case GrainlineArrowDirection::threeWaysDownLeftRight:
+            return QStringLiteral("threeWaysDownLeftRight");
+        default:
+            break;
+    }
+
+    return QStringLiteral("unknown");
+}
 
 //---------------------------------------------------------------------------------------------------------------------
 auto VGradedGeometry::PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>
@@ -117,6 +220,7 @@ auto VGradedGeometry::PathPolygons(const QPainterPath &path) -> QVector<QPolygon
 auto VGradedGeometry::ToJson(const VGradedSizeGeometry &geometry) -> QJsonObject
 {
     QJsonObject root;
+    root.insert(QStringLiteral("version"), gradedGeometryVersion);
     root.insert(QStringLiteral("size"), geometry.size);
 
     QJsonArray anchor;
@@ -127,10 +231,35 @@ auto VGradedGeometry::ToJson(const VGradedSizeGeometry &geometry) -> QJsonObject
     QJsonArray pieces;
     for (auto it = geometry.pieces.constBegin(); it != geometry.pieces.constEnd(); ++it)
     {
+        const VGradedPieceGeometry &pieceGeometry = it.value();
+
         QJsonObject piece;
         piece.insert(QStringLiteral("id"), static_cast<qint64>(it.key()));
-        piece.insert(QStringLiteral("seam"), PolygonsToJson(it.value().seam));
-        piece.insert(QStringLiteral("allowance"), PolygonsToJson(it.value().allowance));
+        piece.insert(QStringLiteral("name"), pieceGeometry.name);
+        piece.insert(QStringLiteral("seam"), PolygonsToJson(pieceGeometry.seam));
+        piece.insert(QStringLiteral("allowance"), PolygonsToJson(pieceGeometry.allowance));
+
+        QJsonArray passmarks;
+        for (const VGradedPassmarkGeometry &passmark : pieceGeometry.passmarks)
+        {
+            passmarks.append(PassmarkToJson(passmark));
+        }
+        piece.insert(QStringLiteral("passmarks"), passmarks);
+
+        QJsonObject grainline;
+        grainline.insert(QStringLiteral("enabled"), pieceGeometry.grainline.enabled);
+        grainline.insert(QStringLiteral("visible"), pieceGeometry.grainline.visible);
+        grainline.insert(QStringLiteral("arrowType"), pieceGeometry.grainline.arrowType);
+        grainline.insert(QStringLiteral("mainLine"), LineToJson(pieceGeometry.grainline.mainLine));
+        grainline.insert(QStringLiteral("arrows"), PolygonsToJson(pieceGeometry.grainline.arrows));
+        piece.insert(QStringLiteral("grainline"), grainline);
+
+        QJsonObject foldline;
+        foldline.insert(QStringLiteral("type"), pieceGeometry.foldline.type);
+        foldline.insert(QStringLiteral("visible"), pieceGeometry.foldline.visible);
+        foldline.insert(QStringLiteral("line"), LineToJson(pieceGeometry.foldline.line));
+        piece.insert(QStringLiteral("foldline"), foldline);
+
         pieces.append(piece);
     }
     root.insert(QStringLiteral("pieces"), pieces);
@@ -163,8 +292,29 @@ auto VGradedGeometry::FromJson(const QJsonObject &json, VGradedSizeGeometry *geo
         const quint32 id = static_cast<quint32>(piece.value(QStringLiteral("id")).toDouble());
 
         VGradedPieceGeometry pieceGeometry;
+        pieceGeometry.name = piece.value(QStringLiteral("name")).toString();
         pieceGeometry.seam = PolygonsFromJson(piece.value(QStringLiteral("seam")));
         pieceGeometry.allowance = PolygonsFromJson(piece.value(QStringLiteral("allowance")));
+
+        const QJsonArray passmarks = piece.value(QStringLiteral("passmarks")).toArray();
+        pieceGeometry.passmarks.reserve(passmarks.size());
+        for (const QJsonValue &passmark : passmarks)
+        {
+            pieceGeometry.passmarks.append(PassmarkFromJson(passmark.toObject()));
+        }
+
+        const QJsonObject grainline = piece.value(QStringLiteral("grainline")).toObject();
+        pieceGeometry.grainline.enabled = grainline.value(QStringLiteral("enabled")).toBool();
+        pieceGeometry.grainline.visible = grainline.value(QStringLiteral("visible")).toBool();
+        pieceGeometry.grainline.arrowType = grainline.value(QStringLiteral("arrowType")).toString();
+        pieceGeometry.grainline.mainLine = LineFromJson(grainline.value(QStringLiteral("mainLine")));
+        pieceGeometry.grainline.arrows = PolygonsFromJson(grainline.value(QStringLiteral("arrows")));
+
+        const QJsonObject foldline = piece.value(QStringLiteral("foldline")).toObject();
+        pieceGeometry.foldline.type = foldline.value(QStringLiteral("type")).toString();
+        pieceGeometry.foldline.visible = foldline.value(QStringLiteral("visible")).toBool();
+        pieceGeometry.foldline.line = LineFromJson(foldline.value(QStringLiteral("line")));
+
         geometry->pieces.insert(id, pieceGeometry);
     }
 

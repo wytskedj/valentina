@@ -45,14 +45,48 @@
 #include "../ifc/xml/vabstractpattern.h"
 #include "../vformat/vsizechart.h"
 #include "../vgeometry/vpointf.h"
+#include "../vlayout/vlayoutpiece.h"
 #include "../vmisc/commandoptions.h"
 #include "../vmisc/def.h"
+#include "../vmisc/exception/vexception.h"
 #include "../vpatterndb/vcontainer.h"
+#include "../vpatterndb/floatItemData/vgrainlinedata.h"
+#include "../vpatterndb/floatItemData/vpatternlabeldata.h"
+#include "../vpatterndb/floatItemData/vpiecelabeldata.h"
+#include "../vpatterndb/vpassmark.h"
 #include "../vpatterndb/vpiece.h"
+
+#include <exception>
 
 namespace
 {
 const int helperTimeoutMs = 10 * 60 * 1000; // ten minutes per size
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief GrainlineShapePolygons turns the grainline's line and arrow ends into plain polygons.
+ */
+auto GrainlineShapePolygons(const GrainlineShape &shape) -> QVector<QPolygonF>
+{
+    QVector<QPolygonF> polygons;
+    polygons.reserve(shape.size());
+    for (const QVector<QPointF> &part : shape)
+    {
+        if (part.size() < 2)
+        {
+            continue;
+        }
+
+        QPolygonF polygon;
+        polygon.reserve(part.size());
+        for (const QPointF &point : part)
+        {
+            polygon.append(point);
+        }
+        polygons.append(polygon);
+    }
+    return polygons;
+}
 
 //---------------------------------------------------------------------------------------------------------------------
 // One short number for a status label: a stack overflow is 0xC00000FD, not an essay of Qt warnings.
@@ -235,11 +269,70 @@ auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VCo
         const VPiece &piece = it.value();
 
         VGradedPieceGeometry pieceGeometry;
+        pieceGeometry.name = piece.GetName();
         pieceGeometry.seam = VGradedGeometry::PathPolygons(piece.FullMainPathPath(data));
 
         if (piece.IsSeamAllowance() && not piece.IsSeamAllowanceBuiltIn())
         {
             pieceGeometry.allowance = VGradedGeometry::PathPolygons(piece.FullSeamAllowancePath(data));
+        }
+
+        const QVector<VPassmark> passmarks = piece.Passmarks(data);
+        pieceGeometry.passmarks.reserve(passmarks.size());
+        for (const VPassmark &passmark : passmarks)
+        {
+            if (passmark.IsNull())
+            {
+                continue;
+            }
+
+            const VPiecePassmarkData passmarkData = passmark.Data();
+            VGradedPassmarkGeometry mark;
+            mark.type = PassmarkLineTypeToString(passmarkData.passmarkLineType);
+            mark.angle = PassmarkAngleTypeToString(passmarkData.passmarkAngleType);
+            mark.node = static_cast<quint32>(passmarkData.id);
+            mark.lines = passmark.FullPassmark(piece, data);
+            pieceGeometry.passmarks.append(mark);
+        }
+
+        if (piece.GetFoldLineType() != FoldLineType::None)
+        {
+            pieceGeometry.foldline.type = FoldLineTypeToString(piece.GetFoldLineType());
+            pieceGeometry.foldline.visible = piece.IsShowMirrorLine();
+            pieceGeometry.foldline.line = piece.IsHideMainPath() ? piece.SeamAllowanceMirrorLine(data)
+                                                                 : piece.SeamMirrorLine(data);
+        }
+
+        // The grainline's arrow ends sit on the piece's external contour, which the layout piece computes.
+        // Its labels are switched off: they need a document and a settings font, and a helper writing
+        // geometry has no use for them.
+        if (piece.GetGrainlineGeometry().IsEnabled())
+        {
+            try
+            {
+                VPiece plainPiece = piece;
+                plainPiece.GetPieceLabelData().SetEnabled(false);
+                plainPiece.GetPatternLabelData().SetEnabled(false);
+
+                const VLayoutPiece layoutPiece = VLayoutPiece::Create(plainPiece, it.key(), data);
+
+                const VPieceGrainline grainline = layoutPiece.GetGrainline();
+                pieceGeometry.grainline.enabled = layoutPiece.IsGrainlineEnabled();
+                pieceGeometry.grainline.visible = layoutPiece.IsGrainlineVisible();
+                pieceGeometry.grainline.arrowType = VGradedGeometry::GrainlineArrowName(grainline.GetArrowType());
+                pieceGeometry.grainline.mainLine = grainline.GetMainLine();
+                pieceGeometry.grainline.arrows = GrainlineShapePolygons(grainline.Shape());
+            }
+            catch (const VException &e)
+            { // A mark that cannot be built must not cost the size its outline.
+                qWarning("Graded sizes: piece '%s' keeps only its outline: %s", qUtf8Printable(piece.GetName()),
+                         qUtf8Printable(e.ErrorMessage()));
+            }
+            catch (const std::exception &e)
+            {
+                qWarning("Graded sizes: piece '%s' keeps only its outline: %s", qUtf8Printable(piece.GetName()),
+                         e.what());
+            }
         }
 
         geometry.pieces.insert(it.key(), pieceGeometry);

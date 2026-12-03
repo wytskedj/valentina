@@ -204,8 +204,10 @@ VToolApp {
             "vgradedgeometry.cpp",
             "vgradedsizesengine.h",
             "vgradedsizesengine.cpp",
-            "vgradedsizesview.h",
-            "vgradedsizesview.cpp"
+            "vgradedsizesoverlay.h",
+            "vgradedsizesoverlay.cpp",
+            "vgradedsizespanel.h",
+            "vgradedsizespanel.cpp"
         ]
     }
 
