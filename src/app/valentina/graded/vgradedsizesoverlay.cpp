@@ -75,12 +75,13 @@ auto VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle
 
 //---------------------------------------------------------------------------------------------------------------------
 VGradedSizesOverlay::VGradedSizesOverlay(QGraphicsItem *parent)
-  : QGraphicsItem(parent)
+  : QGraphicsObject(parent)
 {
     setZValue(overlayZValue);
-    setAcceptedMouseButtons(Qt::NoButton);
-    setFlag(QGraphicsItem::ItemIsSelectable, false);
-    setFlag(QGraphicsItem::ItemIsMovable, false);
+    // One item: a click anywhere on a line selects the whole stack, and a drag carries every size along.
+    setAcceptedMouseButtons(Qt::LeftButton);
+    setFlag(QGraphicsItem::ItemIsSelectable, true);
+    setFlag(QGraphicsItem::ItemIsMovable, true);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -103,12 +104,14 @@ void VGradedSizesOverlay::Clear()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize)
+void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize,
+                                      bool showAllowance)
 {
     prepareGeometryChange();
 
     m_sizes.clear();
     m_boundingRect = QRectF();
+    m_showAllowance = showAllowance;
 
     // Each piece is lined up on a point of its own, so the shift is taken per piece from the pattern's own size.
     QHash<quint32, QPointF> currentAnchors;
@@ -144,6 +147,7 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
         {
             const VGradedPieceGeometry &pieceGeometry = it.value();
             const auto currentAnchor = currentAnchors.constFind(it.key());
+
             if (currentAnchor == currentAnchors.constEnd())
             { // This piece is not part of the pattern's own size, so it has nothing to sit on.
                 continue;
@@ -156,9 +160,12 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
             {
                 placedPiece.seam.append(polygon.translated(shift));
             }
-            for (const QPolygonF &polygon : pieceGeometry.allowance)
-            {
-                placedPiece.allowance.append(polygon.translated(shift));
+            if (m_showAllowance)
+            { // A stack is a seam line unless the grading dialog asked for the allowance as well.
+                for (const QPolygonF &polygon : pieceGeometry.allowance)
+                {
+                    placedPiece.allowance.append(polygon.translated(shift));
+                }
             }
             placed.pieces.append(placedPiece);
         }
@@ -248,7 +255,7 @@ void VGradedSizesOverlay::paint(QPainter *painter, const QStyleOptionGraphicsIte
 
 //---------------------------------------------------------------------------------------------------------------------
 VGradedSizesLegend::VGradedSizesLegend(QGraphicsItem *parent)
-  : QGraphicsItem(parent)
+  : QGraphicsObject(parent)
 {
     setZValue(VGradedSizesOverlay::overlayZValue + 1);
     setAcceptedMouseButtons(Qt::NoButton);

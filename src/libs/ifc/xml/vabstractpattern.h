@@ -199,6 +199,15 @@ public:
     auto PieceGradedAnchorId(quint32 pieceId) const -> quint32;
     void SetPieceGradedAnchorId(quint32 pieceId, quint32 id);
 
+    /**
+     * @brief PieceGradedSeamAllowance true when the graded stack of this piece draws its seam allowance.
+     *
+     * False by default: a stacked size is a drawing of the seam line, and an allowance appears only when it was
+     * asked for in the piece's grading dialog.
+     */
+    auto PieceGradedSeamAllowance(quint32 pieceId) const -> bool;
+    void SetPieceGradedSeamAllowance(quint32 pieceId, bool allowance);
+
     /** @brief GradedPieces ids of the detail elements that carry graded data. */
     auto GradedPieces() const -> QVector<quint32>;
 
@@ -442,6 +451,7 @@ public:
     static const QString AttrSizeChartColumn;
     static const QString AttrGradedSizes;
     static const QString AttrGradedAnchor;
+    static const QString AttrGradedSeamAllowance;
     static const QString AttrMirrorLineP1;
     static const QString AttrMirrorLineP2;
     static const QString AttrMirrorLineVisible;
@@ -542,6 +552,7 @@ protected:
     QString m_sizeChartColumn{};
     QHash<quint32, QStringList> m_gradedPieceSizes{};
     QHash<quint32, quint32> m_gradedPieceAnchors{};
+    QHash<quint32, bool> m_gradedPieceAllowance{};
     QString m_watermarkPath{};
     QString m_companyName{};
 

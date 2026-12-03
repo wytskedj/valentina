@@ -206,8 +206,8 @@ VToolApp {
             "vgradedsizesengine.cpp",
             "vgradedsizesoverlay.h",
             "vgradedsizesoverlay.cpp",
-            "vgradedsizespanel.h",
-            "vgradedsizespanel.cpp"
+            "vgradedpiecedialog.h",
+            "vgradedpiecedialog.cpp"
         ]
     }
 

@@ -30,7 +30,7 @@
 #ifndef VGRADEDSIZESOVERLAY_H
 #define VGRADEDSIZESOVERLAY_H
 
-#include <QGraphicsItem>
+#include <QGraphicsObject>
 #include <QVector>
 
 #include "vgradedgeometry.h"
@@ -42,17 +42,24 @@
 auto VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle;
 
 /**
- * @brief The VGradedSizesOverlay class draws every selected size of every piece in the pattern's own
- * coordinate space, each size moved so its anchor point lands on the anchor of the pattern's own size.
- * The pattern's own size is solid and thicker, the other sizes cycle through the dashed styles.
+ * @brief The VGradedSizesOverlay class draws every selected size of a piece in the pattern's own coordinate
+ * space, each size moved so its anchor point lands on the anchor of the pattern's own size. The pattern's own
+ * size is solid and thicker, the other sizes cycle through the dashed styles.
+ *
+ * It is one item on purpose: hit-testing it selects the whole stack, and dragging it moves every line of every
+ * size at once. It lives as a child of the piece it was made for, so it follows the piece instead of sitting
+ * loose in the scene. A QGraphicsObject, not a bare QGraphicsItem, so the window can hold it through a
+ * QPointer that goes null when the piece is rebuilt.
  */
-class VGradedSizesOverlay final : public QGraphicsItem
+class VGradedSizesOverlay final : public QGraphicsObject
 {
+    Q_OBJECT // NOLINT
+
 public:
     explicit VGradedSizesOverlay(QGraphicsItem *parent = nullptr);
     ~VGradedSizesOverlay() override = default;
 
-    void SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize);
+    void SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize, bool showAllowance);
     void Clear();
 
     auto boundingRect() const -> QRectF override;
@@ -79,6 +86,7 @@ private:
 
     QVector<PlacedSize> m_sizes{};
     QRectF m_boundingRect{};
+    bool m_showAllowance{false};
 
     auto GradedPen(qsizetype index, bool current) const -> QPen;
 };
@@ -87,8 +95,10 @@ private:
  * @brief The VGradedSizesLegend class paints one row per size over the view, at a fixed size whatever
  * the zoom is, so the styles stay readable while the pattern is fitted to the window.
  */
-class VGradedSizesLegend final : public QGraphicsItem
+class VGradedSizesLegend final : public QGraphicsObject
 {
+    Q_OBJECT // NOLINT
+
 public:
     struct Entry
     {

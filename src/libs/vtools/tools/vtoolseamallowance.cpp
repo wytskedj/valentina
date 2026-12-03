@@ -2085,6 +2085,9 @@ void VToolSeamAllowance::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     QAction *reseteLabelTemplateOption = menu.addAction(tr("Reset piece label template"));
     reseteLabelTemplateOption->setEnabled(not doc->GetDefaultPieceLabelPath().isEmpty());
 
+    menu.addSeparator();
+    QAction *gradeOption = menu.addAction(tr("Grade..."));
+
     QAction *actionRemove = menu.addAction(FromTheme(VThemeIcon::EditDelete), tr("Delete"));
     actionRemove->setEnabled(IsRemovable() == RemoveStatus::Removable);
 
@@ -2120,6 +2123,10 @@ void VToolSeamAllowance::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     else if (selectedAction == showFullPiece)
     {
         ToggleShowFullPiece(selectedAction->isChecked());
+    }
+    else if (selectedAction == gradeOption)
+    {
+        emit GradingRequested(m_id);
     }
     else if (selectedAction == actionRemove)
     {

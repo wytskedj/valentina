@@ -87,9 +87,12 @@ auto Evaluate(const QString &patternPath, const QStringList &companionFiles, con
  * which is the only place those numbers may come from.
  *
  * @p sources holds the pattern's own piece for every graded piece id, so the new detail keeps the seam
- * allowance width, the margins and the layout flags of the piece it came from.
+ * allowance width, the margins and the layout flags of the piece it came from. @p sizesByPiece names the
+ * columns each piece asked to be laid out in; @p allowanceByPiece is the piece's own seam-allowance choice, so
+ * a size laid out without one is a seam line and nothing else.
  */
-auto LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources)
+auto LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources,
+                  const QHash<quint32, QStringList> &sizesByPiece, const QHash<quint32, bool> &allowanceByPiece)
     -> QVector<VLayoutPiece>;
 } // namespace VGradedSizes
 

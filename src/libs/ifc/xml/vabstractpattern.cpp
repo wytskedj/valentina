@@ -181,6 +181,7 @@ const QString VAbstractPattern::AttrSizeChartPath = QStringLiteral("sizeChartPat
 const QString VAbstractPattern::AttrSizeChartColumn = QStringLiteral("sizeChartColumn");
 const QString VAbstractPattern::AttrGradedSizes = QStringLiteral("gradedSizes");
 const QString VAbstractPattern::AttrGradedAnchor = QStringLiteral("gradedAnchor");
+const QString VAbstractPattern::AttrGradedSeamAllowance = QStringLiteral("gradedSeamAllowance");
 const QString VAbstractPattern::AttrMirrorLineP1 = QStringLiteral("p1");
 const QString VAbstractPattern::AttrMirrorLineP2 = QStringLiteral("p2");
 const QString VAbstractPattern::AttrMirrorLineVisible = QStringLiteral("visible");
@@ -512,6 +513,7 @@ void VAbstractPattern::Clear()
     m_sizeChartColumn.clear();
     m_gradedPieceSizes.clear();
     m_gradedPieceAnchors.clear();
+    m_gradedPieceAllowance.clear();
     m_watermarkPath.clear();
     m_companyName.clear();
     m_units = Unit::LAST_UNIT_DO_NOT_USE;
@@ -976,6 +978,40 @@ void VAbstractPattern::SetPieceGradedAnchorId(quint32 pieceId, quint32 id)
     else
     {
         m_gradedPieceAnchors.insert(pieceId, id);
+    }
+
+    SetPatternWasChanged(true);
+    modified = true;
+    emit patternChanged(false);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::PieceGradedSeamAllowance(quint32 pieceId) const -> bool
+{
+    return m_gradedPieceAllowance.value(pieceId, false);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VAbstractPattern::SetPieceGradedSeamAllowance(quint32 pieceId, bool allowance)
+{
+    QDomElement detail = GradedPieceElement(pieceId);
+    if (detail.isNull())
+    {
+        qDebug() << "Can't find the piece for the graded seam allowance" << Q_FUNC_INFO;
+        return;
+    }
+
+    SetAttributeOrRemoveIf<QString>(detail, AttrGradedSeamAllowance,
+                                    allowance ? QStringLiteral("true") : QString(),
+                                    [](const QString &value) { return value.isEmpty(); });
+
+    if (allowance)
+    {
+        m_gradedPieceAllowance.insert(pieceId, true);
+    }
+    else
+    {
+        m_gradedPieceAllowance.remove(pieceId);
     }
 
     SetPatternWasChanged(true);
@@ -3040,6 +3076,7 @@ auto VAbstractPattern::ReadGradedPieces() -> void
 {
     m_gradedPieceSizes.clear();
     m_gradedPieceAnchors.clear();
+    m_gradedPieceAllowance.clear();
 
     const QDomNodeList list = elementsByTagName(TagDetail);
     for (int i = 0; i < list.size(); ++i)
@@ -3071,6 +3108,11 @@ auto VAbstractPattern::ReadGradedPieces() -> void
         if (anchor != 0)
         {
             m_gradedPieceAnchors.insert(id, anchor);
+        }
+
+        if (GetParametrBool(detail, AttrGradedSeamAllowance, QStringLiteral("false")))
+        {
+            m_gradedPieceAllowance.insert(id, true);
         }
     }
 }

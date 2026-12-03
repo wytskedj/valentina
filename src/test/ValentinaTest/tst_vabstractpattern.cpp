@@ -761,9 +761,23 @@ void TST_VAbstractPattern::GradedStackMovesToThePiece()
     QCOMPARE(doc.PieceGradedAnchorId(14), 0U);
     QCOMPARE(doc.GradedPieces(), QVector<quint32>{9});
 
+    // Before 1.2.6 the stack drew no allowance, so a converted file asks for none.
+    QCOMPARE(doc.PieceGradedSeamAllowance(9), false);
+    QCOMPARE(doc.PieceGradedSeamAllowance(14), false);
+
     // Nothing is left on the pattern itself.
     const QDomNodeList measurements = doc.elementsByTagName(QStringLiteral("measurements"));
     QVERIFY(measurements.size() == 1);
     QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedSizes")));
     QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedAnchor")));
+
+    // The allowance switch is the piece's own, and it is written on the same element as the sizes.
+    doc.SetPieceGradedSeamAllowance(9, true);
+    QCOMPARE(doc.PieceGradedSeamAllowance(9), true);
+    QCOMPARE(doc.PieceGradedSeamAllowance(14), false);
+
+    const QDomNodeList details = doc.elementsByTagName(QStringLiteral("detail"));
+    QVERIFY(details.size() == 2);
+    QCOMPARE(details.at(0).toElement().attribute(QStringLiteral("gradedSeamAllowance")), QStringLiteral("true"));
+    QVERIFY(not details.at(1).toElement().hasAttribute(QStringLiteral("gradedSeamAllowance")));
 }

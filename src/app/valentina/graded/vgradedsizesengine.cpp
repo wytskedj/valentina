@@ -574,8 +574,8 @@ auto ToLayoutGrainline(const VGradedGrainlineGeometry &grainline) -> std::option
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto ToLayoutParts(const VGradedPieceGeometry &geometry, const VPiece &source, const QString &size)
-    -> VLayoutPieceParts
+auto ToLayoutParts(const VGradedPieceGeometry &geometry, const VPiece &source, const QString &size,
+                    bool showAllowance) -> VLayoutPieceParts
 {
     VLayoutPieceParts parts;
     parts.name = QStringLiteral("%1 %2").arg(geometry.name, size);
@@ -584,8 +584,9 @@ auto ToLayoutParts(const VGradedPieceGeometry &geometry, const VPiece &source, c
     parts.saWidth = VAbstractValApplication::VApp()->toPixel(source.GetSAWidth());
     parts.quantity = source.GetPieceLabelData().GetQuantity();
     parts.priority = source.GetPriority();
-    parts.seamAllowance = source.IsSeamAllowance();
-    parts.seamAllowanceBuiltIn = source.IsSeamAllowanceBuiltIn();
+    // The stack's own switch decides, not the piece's: a size laid out without an allowance is its seam line.
+    parts.seamAllowance = showAllowance && source.IsSeamAllowance();
+    parts.seamAllowanceBuiltIn = showAllowance && source.IsSeamAllowanceBuiltIn();
     parts.hideMainPath = source.IsHideMainPath();
     parts.forbidFlipping = source.IsForbidFlipping();
     parts.forceFlipping = source.IsForceFlipping();
@@ -601,7 +602,7 @@ auto ToLayoutParts(const VGradedPieceGeometry &geometry, const VPiece &source, c
         parts.contour = ToLayoutPoints(geometry.seam.constFirst());
     }
 
-    if (not geometry.allowance.isEmpty())
+    if (showAllowance && not geometry.allowance.isEmpty())
     {
         parts.allowance = ToLayoutPoints(geometry.allowance.constFirst());
     }
@@ -619,8 +620,9 @@ auto ToLayoutParts(const VGradedPieceGeometry &geometry, const VPiece &source, c
 } // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizes::LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources)
-    -> QVector<VLayoutPiece>
+auto VGradedSizes::LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources,
+                                const QHash<quint32, QStringList> &sizesByPiece,
+                                const QHash<quint32, bool> &allowanceByPiece) -> QVector<VLayoutPiece>
 {
     QVector<VLayoutPiece> pieces;
     if (sources.isEmpty())
@@ -637,9 +639,16 @@ auto VGradedSizes::LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, co
                 continue;
             }
 
+            if (not sizesByPiece.value(it.key()).contains(size.size))
+            { // Every piece keeps its own list, so one piece never brings another's column onto the sheet.
+                continue;
+            }
+
             try
             {
-                pieces.append(VLayoutPiece::CreateFromParts(ToLayoutParts(it.value(), sources.value(it.key()), size.size)));
+                pieces.append(VLayoutPiece::CreateFromParts(
+                    ToLayoutParts(it.value(), sources.value(it.key()), size.size,
+                                  allowanceByPiece.value(it.key(), false))));
             }
             catch (const VException &e)
             {

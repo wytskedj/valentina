@@ -33,6 +33,7 @@
 #include "../vmisc/vabstractshortcutmanager.h"
 #include "../vmisc/vlockguard.h"
 #include "core/vcmdexport.h"
+#include "graded/vgradedsizesoverlay.h"
 #include "mainwindowsnogui.h"
 
 #include <QDoubleSpinBox>
@@ -61,11 +62,7 @@ class Quuid;
 class VBackgroundImageItem;
 class VBackgroundImageControls;
 class VWidgetBackgroundImages;
-struct VGradedAnchor;
-struct VGradedPieceChoice;
-class VGradedSizesPanel;
 class VGradedSizesOverlay;
-class VGradedSizesLegend;
 class QDockWidget;
 namespace VPE
 {
@@ -257,9 +254,9 @@ private slots:
     void UnloadMeasurements();
     void ShowMeasurements();
     void LoadSizeChart();
-    void GradedSizes();
-    void DrawGradedSizes();
+    void GradePiece(quint32 pieceId);
     void ClearGradedSizes();
+    void RemoveGradedOverlay(quint32 pieceId);
     void MeasurementsChanged(const QString &path);
     void SyncMeasurements();
     void MeasurementsSyncTimerTimeout();
@@ -399,21 +396,14 @@ private:
     /** @brief m_actionLoadSizeChart menu entry that makes a size chart column the pattern measurements. */
     QAction *m_actionLoadSizeChart{nullptr};
 
-    /** @brief m_actionGradedSizes menu entry that stacks several size chart columns in one view. */
-    QAction *m_actionGradedSizes{nullptr};
+    /** @brief m_gradedOverlays one stack per graded piece, each a child of that piece's own item. */
+    QHash<quint32, QPointer<VGradedSizesOverlay>> m_gradedOverlays{};
 
-    /** @brief m_dockGradedSizes holds the graded sizes controls while the detail view is shown. */
-    QDockWidget *m_dockGradedSizes{nullptr};
-    VGradedSizesPanel *m_gradedPanel{nullptr};
-    VGradedSizesOverlay *m_gradedOverlay{nullptr};
-    VGradedSizesLegend *m_gradedLegend{nullptr};
-
-    auto EnsureGradedSizesDock() -> VGradedSizesPanel *;
-    void RefreshGradedSizesDock();
-    void ShowGradedOverlay();
+    /** @brief ConnectGradedPieces lets every piece of the detail stage offer its own grading menu entry. */
+    void ConnectGradedPieces();
+    auto GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, bool seamAllowance, quint32 pieceId)
+        -> VGradedSizesOverlay *;
     void ReportGradedFailure(const QString &message);
-    auto GradedPieceChoices() -> QVector<VGradedPieceChoice>;
-    auto SelectedGradedSizes() const -> QStringList;
 
     /**
      * @brief GradedLayoutPieces evaluates every graded size in a helper process and turns the result into a
@@ -422,8 +412,7 @@ private:
      */
     auto GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>;
 
-    /** @brief LayoutDetails prepares the pattern's own details for the layout, plus the graded sizes when the
-     * dock has them switched on. */
+    /** @brief LayoutDetails prepares the pattern's own details for the layout, plus every saved graded size. */
     auto LayoutDetails(const QVector<DetailForLayout> &details) -> QVector<VLayoutPiece>;
 
     void InitDimensionControls();
