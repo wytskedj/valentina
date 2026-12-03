@@ -62,9 +62,15 @@ auto GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data,
  * @brief Evaluate runs the helper process once per size. Each run parses the pattern in its own
  * process, so the open document is never written to and its container is never touched. The
  * progress callback runs after each finished size and returns false to stop.
+ *
+ * The helper must never ask for the lock of a pattern the person has open, so each run works on a
+ * copy: the pattern itself, plus every companion file in `companionFiles` (paths as the pattern
+ * stores them, relative to the pattern), copied into the run's temporary directory under the same
+ * relative names. An absolute companion path is left where it is; only the pattern is locked.
  */
-auto Evaluate(const QString &patternPath, const QStringList &sizes, quint32 anchorId, QString *error,
-              const std::function<bool(const QString &size)> &progress = {}) -> QVector<VGradedSizeGeometry>;
+auto Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes, quint32 anchorId,
+              QString *error, const std::function<bool(const QString &size)> &progress = {})
+    -> QVector<VGradedSizeGeometry>;
 } // namespace VGradedSizes
 
 #endif // VGRADEDSIZESENGINE_H

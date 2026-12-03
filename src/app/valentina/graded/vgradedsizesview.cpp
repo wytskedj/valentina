@@ -418,8 +418,20 @@ void VGradedSizesView::DrawStacked()
     progress.setValue(0);
 
     QString error;
+    // The helper works on a copy: the person has this very pattern open, and Valentina refuses a second
+    // process the lock it already holds. The chart and the measurement file are linked by relative paths,
+    // so they travel along to the same relative place next to the copy.
+    QStringList companionFiles;
+    for (const QString &companion : {m_doc->SizeChartPath(), m_doc->MPath()})
+    {
+        if (not companion.isEmpty())
+        {
+            companionFiles.append(companion);
+        }
+    }
+
     m_geometry = VGradedSizes::Evaluate(
-        m_patternPath, sizes, AnchorId(), &error,
+        m_patternPath, companionFiles, sizes, AnchorId(), &error,
         [&progress](const QString &size) -> bool
         {
             progress.setLabelText(QCoreApplication::translate("VGradedSizesView", "Evaluated size %1").arg(size));

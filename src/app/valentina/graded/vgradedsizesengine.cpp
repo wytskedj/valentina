@@ -30,6 +30,7 @@
 #include "vgradedsizesengine.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -45,6 +46,7 @@
 #include "../vformat/vsizechart.h"
 #include "../vgeometry/vpointf.h"
 #include "../vmisc/commandoptions.h"
+#include "../vmisc/def.h"
 #include "../vpatterndb/vcontainer.h"
 #include "../vpatterndb/vpiece.h"
 
@@ -92,6 +94,97 @@ auto ReadJsonFile(const QString &path, QJsonObject *json, QString *error) -> boo
 
     *json = document.object();
     return true;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The person has the pattern open, so it carries a lock, and a second process asking for that lock is refused.
+// The helper therefore works on a copy under the same relative names: the pattern itself and everything the
+// pattern links to by a relative path (size chart, measurement file). An absolute companion path is left alone,
+// a pattern never locks it.
+auto CopyToWorkDirectory(const QString &source, const QString &destination, QString *error) -> bool
+{
+    if (not QFile::exists(source))
+    {
+        if (error != nullptr)
+        {
+            *error = QCoreApplication::translate("VGradedSizes", "'%1' does not exist any more.").arg(source);
+        }
+        return false;
+    }
+
+    const QFileInfo info(destination);
+    if (not QDir().mkpath(info.absolutePath()))
+    {
+        if (error != nullptr)
+        {
+            *error = QCoreApplication::translate("VGradedSizes", "The folder '%1' could not be created.")
+                         .arg(info.absolutePath());
+        }
+        return false;
+    }
+
+    if (QFile::exists(destination) && not QFile::remove(destination))
+    {
+        if (error != nullptr)
+        {
+            *error = QCoreApplication::translate("VGradedSizes", "'%1' could not be replaced.").arg(destination);
+        }
+        return false;
+    }
+
+    if (not QFile::copy(source, destination))
+    {
+        if (error != nullptr)
+        {
+            *error = QCoreApplication::translate("VGradedSizes", "'%1' could not be copied to '%2'.")
+                         .arg(source, destination);
+        }
+        return false;
+    }
+
+    return true;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto PrepareWorkCopy(const QString &patternPath, const QStringList &companionFiles, const QString &tempRoot,
+                     QString *error) -> QString
+{
+    // The copy sits one folder down, so a companion written as "../Basismaten/chart.vszc" lands inside the
+    // temporary directory instead of next to it.
+    const QString root = QDir::cleanPath(tempRoot);
+    const QString workDir = QDir(root).filePath(QStringLiteral("pattern"));
+    const QString copyPath = QDir(workDir).filePath(QFileInfo(patternPath).fileName());
+    if (not CopyToWorkDirectory(patternPath, copyPath, error))
+    {
+        return {};
+    }
+
+    for (const QString &companion : companionFiles)
+    {
+        if (companion.isEmpty() || not QDir::isRelativePath(companion))
+        {
+            continue;
+        }
+
+        const QString source = AbsoluteMPath(patternPath, companion);
+        if (not QFile::exists(source))
+        { // A pattern may link to a file that is gone; the console path reports that as it always did.
+            continue;
+        }
+
+        const QString destination = QDir::cleanPath(QDir(workDir).filePath(companion));
+        if (not destination.startsWith(root + QLatin1Char('/')))
+        { // A link that climbs out of the pattern's folder is left alone; it is not the pattern that is locked.
+            continue;
+        }
+
+        if (not CopyToWorkDirectory(source, destination, error))
+        {
+            return {};
+        }
+    }
+
+    return copyPath;
 }
 } // namespace
 
@@ -165,7 +258,8 @@ auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VCo
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &sizes, quint32 anchorId, QString *error,
+auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes,
+                            quint32 anchorId, QString *error,
                             const std::function<bool(const QString &size)> &progress)
     -> QVector<VGradedSizeGeometry>
 {
@@ -195,6 +289,17 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &sizes
 
         const QString outputPath = dir.filePath(QStringLiteral("graded-size.json"));
 
+        QString copyError;
+        const QString workPattern = PrepareWorkCopy(patternPath, companionFiles, dir.path(), &copyError);
+        if (workPattern.isEmpty())
+        {
+            if (error != nullptr)
+            {
+                *error = QCoreApplication::translate("VGradedSizes", "Size %1: %2").arg(size, copyError);
+            }
+            return {};
+        }
+
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         // The helper only draws geometry; no window, no display, no focus stealing. It runs the same console
         // path as --export, which does not build a main window at all.
@@ -203,7 +308,7 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &sizes
         QProcess process;
         process.setProcessEnvironment(environment);
         process.setProcessChannelMode(QProcess::MergedChannels);
-        process.start(executable, QStringList{patternPath, QStringLiteral("--") + LONG_OPTION_GRADED_OUT,
+        process.start(executable, QStringList{workPattern, QStringLiteral("--") + LONG_OPTION_GRADED_OUT,
                                               outputPath, QStringLiteral("--") + LONG_OPTION_GRADED_SIZE, size,
                                               QStringLiteral("--") + LONG_OPTION_GRADED_ANCHOR,
                                               QString::number(anchorId)});
