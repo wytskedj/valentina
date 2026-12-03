@@ -53,6 +53,7 @@
 #include "../vmisc/compatibility.h"
 #include "../vmisc/vabstractvalapplication.h"
 #include "../vpatterndb/vcontainer.h"
+#include "../vpatterndb/vpiece.h"
 #include "../vpatterndb/vpiecenode.h"
 #include "../vtools/tools/vdatatool.h"
 #include "def.h"
@@ -492,8 +493,7 @@ void VAbstractPattern::setXMLContent(const QString &fileName)
     m_MPath = ReadMPath();
     m_sizeChartPath = ReadSizeChartPath();
     m_sizeChartColumn = ReadSizeChartColumn();
-    m_gradedSizes = ReadGradedSizes();
-    m_gradedAnchorId = ReadGradedAnchorId();
+    ReadGradedPieces();
     m_watermarkPath = ReadWatermarkPath();
     m_companyName = ReadCompanyName();
     m_units = ReadUnits();
@@ -510,8 +510,8 @@ void VAbstractPattern::Clear()
     m_MPath.clear();
     m_sizeChartPath.clear();
     m_sizeChartColumn.clear();
-    m_gradedSizes.clear();
-    m_gradedAnchorId = 0;
+    m_gradedPieceSizes.clear();
+    m_gradedPieceAnchors.clear();
     m_watermarkPath.clear();
     m_companyName.clear();
     m_units = Unit::LAST_UNIT_DO_NOT_USE;
@@ -918,71 +918,125 @@ void VAbstractPattern::SetSizeChartColumn(const QString &column)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VAbstractPattern::GradedSizes() const -> QStringList
+auto VAbstractPattern::PieceGradedSizes(quint32 pieceId) const -> QStringList
 {
-    return m_gradedSizes;
+    return m_gradedPieceSizes.value(pieceId);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void VAbstractPattern::SetGradedSizes(const QStringList &sizes)
+void VAbstractPattern::SetPieceGradedSizes(quint32 pieceId, const QStringList &sizes)
 {
-    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    QDomElement detail = GradedPieceElement(pieceId);
+    if (detail.isNull())
     {
-        SetAttributeOrRemoveIf<QString>(domElement, AttrGradedSizes, sizes.join(' '),
-                                        [](const QString &value) { return value.simplified().isEmpty(); });
-        m_gradedSizes = sizes;
-        SetPatternWasChanged(true);
-        modified = true;
-        emit patternChanged(false);
+        qDebug() << "Can't find the piece for the graded sizes" << Q_FUNC_INFO;
+        return;
+    }
+
+    SetAttributeOrRemoveIf<QString>(detail, AttrGradedSizes, sizes.join(' '),
+                                    [](const QString &value) { return value.simplified().isEmpty(); });
+
+    if (sizes.isEmpty())
+    {
+        m_gradedPieceSizes.remove(pieceId);
     }
     else
     {
-        qDebug() << "Can't save the graded sizes" << Q_FUNC_INFO;
+        m_gradedPieceSizes.insert(pieceId, sizes);
     }
+
+    SetPatternWasChanged(true);
+    modified = true;
+    emit patternChanged(false);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VAbstractPattern::GradedAnchorId() const -> quint32
+auto VAbstractPattern::PieceGradedAnchorId(quint32 pieceId) const -> quint32
 {
-    return m_gradedAnchorId;
+    return m_gradedPieceAnchors.value(pieceId, 0);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void VAbstractPattern::SetGradedAnchorId(quint32 id)
+void VAbstractPattern::SetPieceGradedAnchorId(quint32 pieceId, quint32 id)
 {
-    if (QDomElement domElement = UniqueTag(TagMeasurements); not domElement.isNull())
+    QDomElement detail = GradedPieceElement(pieceId);
+    if (detail.isNull())
     {
-        SetAttributeOrRemoveIf<QString>(domElement, AttrGradedAnchor,
-                                        id == 0 ? QString() : QString::number(id),
-                                        [](const QString &value) { return value.isEmpty(); });
-        m_gradedAnchorId = id;
-        SetPatternWasChanged(true);
-        modified = true;
-        emit patternChanged(false);
+        qDebug() << "Can't find the piece for the graded anchor" << Q_FUNC_INFO;
+        return;
+    }
+
+    SetAttributeOrRemoveIf<QString>(detail, AttrGradedAnchor, id == 0 ? QString() : QString::number(id),
+                                    [](const QString &value) { return value.isEmpty(); });
+
+    if (id == 0)
+    {
+        m_gradedPieceAnchors.remove(pieceId);
     }
     else
     {
-        qDebug() << "Can't save the graded anchor" << Q_FUNC_INFO;
+        m_gradedPieceAnchors.insert(pieceId, id);
     }
+
+    SetPatternWasChanged(true);
+    modified = true;
+    emit patternChanged(false);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VAbstractPattern::GradedAnchorCandidates(const VContainer *data) const -> QVector<quint32>
+auto VAbstractPattern::GradedPieces() const -> QVector<quint32>
+{
+    QVector<quint32> pieces;
+    pieces.reserve(m_gradedPieceSizes.size() + m_gradedPieceAnchors.size());
+
+    const auto collect = [&pieces](QList<quint32> keys)
+    {
+        for (const quint32 id : keys)
+        {
+            if (not pieces.contains(id))
+            {
+                pieces.append(id);
+            }
+        }
+    };
+
+    collect(m_gradedPieceSizes.keys());
+    collect(m_gradedPieceAnchors.keys());
+    return pieces;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::PieceAnchorCandidates(const VContainer *data, const VPiece &piece) -> QVector<quint32>
 {
     QVector<quint32> candidates;
 
-    const QVector<VToolRecord> *history = getHistory();
-    if (data == nullptr || history == nullptr)
+    if (data == nullptr)
     {
         return candidates;
     }
 
-    candidates.reserve(history->size());
-    for (const VToolRecord &record : *history)
+    const VPiecePath &path = piece.GetPath();
+    const vsizetype count = path.CountNodes();
+    candidates.reserve(static_cast<qsizetype>(count));
+
+    QSet<quint32> seen;
+    for (vsizetype i = 0; i < count; ++i)
     {
-        const quint32 id = record.GetId();
+        const VPieceNode &node = path.at(i);
+        if (node.IsExcluded())
+        { // An excluded node is not part of the outline, so it cannot line the sizes up either.
+            continue;
+        }
+
+        const quint32 id = node.GetId();
+        if (id == NULL_ID || seen.contains(id))
+        {
+            continue;
+        }
+
         if (not GeometricPoint(data, id).isNull())
-        { // Only a point can be an anchor: the sizes are lined up on that node.
+        {
+            seen.insert(id);
             candidates.append(id);
         }
     }
@@ -2982,34 +3036,49 @@ auto VAbstractPattern::ReadSizeChartColumn() const -> QString
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VAbstractPattern::ReadGradedSizes() const -> QStringList
+auto VAbstractPattern::ReadGradedPieces() -> void
 {
-    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
-    {
-        const QString raw = domElement.attribute(AttrGradedSizes).simplified();
-        if (raw.isEmpty())
-        {
-            return {};
-        }
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-        return raw.split(' ', Qt::SkipEmptyParts);
-#else
-        return raw.split(' ', QString::SkipEmptyParts);
-#endif
-    }
+    m_gradedPieceSizes.clear();
+    m_gradedPieceAnchors.clear();
 
-    return {};
+    const QDomNodeList list = elementsByTagName(TagDetail);
+    for (int i = 0; i < list.size(); ++i)
+    {
+        const QDomElement detail = list.at(i).toElement();
+        if (detail.isNull() || not detail.hasAttribute(AttrId))
+        {
+            continue;
+        }
+
+        bool ok = false;
+        const quint32 id = detail.attribute(AttrId).toUInt(&ok);
+        if (not ok)
+        {
+            continue;
+        }
+
+        const QString raw = detail.attribute(AttrGradedSizes).simplified();
+        if (not raw.isEmpty())
+        {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+            m_gradedPieceSizes.insert(id, raw.split(' ', Qt::SkipEmptyParts));
+#else
+            m_gradedPieceSizes.insert(id, raw.split(' ', QString::SkipEmptyParts));
+#endif
+        }
+
+        const quint32 anchor = GetParametrUInt(detail, AttrGradedAnchor, QStringLiteral("0"));
+        if (anchor != 0)
+        {
+            m_gradedPieceAnchors.insert(id, anchor);
+        }
+    }
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VAbstractPattern::ReadGradedAnchorId() const -> quint32
+auto VAbstractPattern::GradedPieceElement(quint32 pieceId) -> QDomElement
 {
-    if (QDomElement const domElement = UniqueTag(TagMeasurements); not domElement.isNull())
-    {
-        return GetParametrUInt(domElement, AttrGradedAnchor, QStringLiteral("0"));
-    }
-
-    return 0;
+    return FindElementById(pieceId, TagDetail);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

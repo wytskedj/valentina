@@ -88,6 +88,8 @@ struct VGradedFoldLineGeometry
 struct VGradedPieceGeometry
 {
     QString name{};
+    quint32 anchorId{0};
+    QPointF anchor{};
     QVector<QPolygonF> seam{};
     QVector<QPolygonF> allowance{};
     QVector<VGradedPassmarkGeometry> passmarks{};
@@ -96,16 +98,17 @@ struct VGradedPieceGeometry
 };
 
 /** @brief gradedGeometryVersion the version of the JSON the helper writes and the window reads. */
-constexpr int gradedGeometryVersion = 2;
+constexpr int gradedGeometryVersion = 3;
 
 /**
- * @brief The VGradedSizeGeometry struct holds every piece of the pattern evaluated for one size,
- * plus the position of the anchor point at that size.
+ * @brief The VGradedSizeGeometry struct holds every graded piece of the pattern evaluated for one size.
+ *
+ * Each piece carries the position of its own anchor point at this size, because every piece is lined up
+ * on a point of its own.
  */
 struct VGradedSizeGeometry
 {
     QString size{};
-    QPointF anchor{};
     QHash<quint32, VGradedPieceGeometry> pieces{};
 };
 

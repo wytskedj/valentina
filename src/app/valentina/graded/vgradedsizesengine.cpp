@@ -243,33 +243,52 @@ auto VGradedSizes::MissingValues(const VSizeChart &chart, const QStringList &row
 
 //---------------------------------------------------------------------------------------------------------------------
 auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data, const QString &size,
-                                          quint32 anchorId, QString *error) -> QJsonObject
+                                          const QHash<quint32, quint32> &anchors, QString *error) -> QJsonObject
 {
     Q_UNUSED(doc)
 
     QJsonObject root;
-    const QSharedPointer<VPointF> anchor = VAbstractPattern::GeometricPoint(data, anchorId);
-    if (anchor.isNull())
+    if (anchors.isEmpty())
     {
         if (error != nullptr)
         {
-            *error = QCoreApplication::translate("VGradedSizes", "The anchor point %1 is not a point of the pattern.")
-                         .arg(anchorId);
+            *error = QCoreApplication::translate("VGradedSizes", "No piece was picked to grade.");
         }
         return {};
     }
 
     VGradedSizeGeometry geometry;
     geometry.size = size;
-    geometry.anchor = anchor->toQPointF();
 
     const QHash<quint32, VPiece> *pieces = data->DataPieces();
     for (auto it = pieces->constBegin(); it != pieces->constEnd(); ++it)
     {
+        const quint32 pieceId = it.key();
+        if (not anchors.contains(pieceId))
+        { // Only the pieces the person ticked are graded, each on its own anchor.
+            continue;
+        }
+
+        const quint32 anchorId = anchors.value(pieceId);
+        const QSharedPointer<VPointF> anchorPoint = VAbstractPattern::GeometricPoint(data, anchorId);
+        if (anchorPoint.isNull())
+        {
+            if (error != nullptr)
+            {
+                *error = QCoreApplication::translate("VGradedSizes",
+                                                     "The anchor point %1 of piece '%2' is not a point of the pattern.")
+                             .arg(anchorId)
+                             .arg(it.value().GetName());
+            }
+            return {};
+        }
+
         const VPiece &piece = it.value();
 
         VGradedPieceGeometry pieceGeometry;
         pieceGeometry.name = piece.GetName();
+        pieceGeometry.anchorId = anchorId;
+        pieceGeometry.anchor = anchorPoint->toQPointF();
         pieceGeometry.seam = VGradedGeometry::PathPolygons(piece.FullMainPathPath(data));
 
         if (piece.IsSeamAllowance() && not piece.IsSeamAllowanceBuiltIn())
@@ -335,7 +354,7 @@ auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VCo
             }
         }
 
-        geometry.pieces.insert(it.key(), pieceGeometry);
+        geometry.pieces.insert(pieceId, pieceGeometry);
     }
 
     if (geometry.pieces.isEmpty())
@@ -352,7 +371,7 @@ auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VCo
 
 //---------------------------------------------------------------------------------------------------------------------
 auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes,
-                            quint32 anchorId, QString *error,
+                            const QHash<quint32, quint32> &anchors, QString *error,
                             const std::function<bool(const QString &size)> &progress)
     -> QVector<VGradedSizeGeometry>
 {
@@ -365,6 +384,23 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &compa
         }
         return result;
     }
+
+    if (anchors.isEmpty())
+    {
+        if (error != nullptr)
+        {
+            *error = QCoreApplication::translate("VGradedSizes", "No piece was picked to grade.");
+        }
+        return result;
+    }
+
+    QStringList anchorList;
+    anchorList.reserve(anchors.size());
+    for (auto it = anchors.constBegin(); it != anchors.constEnd(); ++it)
+    {
+        anchorList.append(QStringLiteral("%1:%2").arg(it.key()).arg(it.value()));
+    }
+    const QString anchorValue = anchorList.join(',');
 
     const QString executable = QCoreApplication::applicationFilePath();
 
@@ -403,8 +439,7 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &compa
         process.setProcessChannelMode(QProcess::MergedChannels);
         process.start(executable, QStringList{workPattern, QStringLiteral("--") + LONG_OPTION_GRADED_OUT,
                                               outputPath, QStringLiteral("--") + LONG_OPTION_GRADED_SIZE, size,
-                                              QStringLiteral("--") + LONG_OPTION_GRADED_ANCHOR,
-                                              QString::number(anchorId)});
+                                              QStringLiteral("--") + LONG_OPTION_GRADED_ANCHOR, anchorValue});
 
         if (not process.waitForStarted(helperTimeoutMs))
         {

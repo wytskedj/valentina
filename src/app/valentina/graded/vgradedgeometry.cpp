@@ -223,11 +223,6 @@ auto VGradedGeometry::ToJson(const VGradedSizeGeometry &geometry) -> QJsonObject
     root.insert(QStringLiteral("version"), gradedGeometryVersion);
     root.insert(QStringLiteral("size"), geometry.size);
 
-    QJsonArray anchor;
-    anchor.append(geometry.anchor.x());
-    anchor.append(geometry.anchor.y());
-    root.insert(QStringLiteral("anchor"), anchor);
-
     QJsonArray pieces;
     for (auto it = geometry.pieces.constBegin(); it != geometry.pieces.constEnd(); ++it)
     {
@@ -236,6 +231,11 @@ auto VGradedGeometry::ToJson(const VGradedSizeGeometry &geometry) -> QJsonObject
         QJsonObject piece;
         piece.insert(QStringLiteral("id"), static_cast<qint64>(it.key()));
         piece.insert(QStringLiteral("name"), pieceGeometry.name);
+        piece.insert(QStringLiteral("anchorId"), static_cast<qint64>(pieceGeometry.anchorId));
+        QJsonArray anchor;
+        anchor.append(pieceGeometry.anchor.x());
+        anchor.append(pieceGeometry.anchor.y());
+        piece.insert(QStringLiteral("anchor"), anchor);
         piece.insert(QStringLiteral("seam"), PolygonsToJson(pieceGeometry.seam));
         piece.insert(QStringLiteral("allowance"), PolygonsToJson(pieceGeometry.allowance));
 
@@ -277,13 +277,6 @@ auto VGradedGeometry::FromJson(const QJsonObject &json, VGradedSizeGeometry *geo
 
     geometry->size = json.value(QStringLiteral("size")).toString();
 
-    const QJsonArray anchor = json.value(QStringLiteral("anchor")).toArray();
-    if (anchor.size() != 2)
-    {
-        return false;
-    }
-    geometry->anchor = QPointF(anchor.at(0).toDouble(), anchor.at(1).toDouble());
-
     geometry->pieces.clear();
     const QJsonArray pieces = json.value(QStringLiteral("pieces")).toArray();
     for (const QJsonValue &value : pieces)
@@ -293,6 +286,12 @@ auto VGradedGeometry::FromJson(const QJsonObject &json, VGradedSizeGeometry *geo
 
         VGradedPieceGeometry pieceGeometry;
         pieceGeometry.name = piece.value(QStringLiteral("name")).toString();
+        pieceGeometry.anchorId = static_cast<quint32>(piece.value(QStringLiteral("anchorId")).toDouble());
+        const QJsonArray anchor = piece.value(QStringLiteral("anchor")).toArray();
+        if (anchor.size() == 2)
+        {
+            pieceGeometry.anchor = QPointF(anchor.at(0).toDouble(), anchor.at(1).toDouble());
+        }
         pieceGeometry.seam = PolygonsFromJson(piece.value(QStringLiteral("seam")));
         pieceGeometry.allowance = PolygonsFromJson(piece.value(QStringLiteral("allowance")));
 

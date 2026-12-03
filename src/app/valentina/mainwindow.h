@@ -62,6 +62,7 @@ class VBackgroundImageItem;
 class VBackgroundImageControls;
 class VWidgetBackgroundImages;
 struct VGradedAnchor;
+struct VGradedPieceChoice;
 class VGradedSizesPanel;
 class VGradedSizesOverlay;
 class VGradedSizesLegend;
@@ -411,7 +412,8 @@ private:
     void RefreshGradedSizesDock();
     void ShowGradedOverlay();
     void ReportGradedFailure(const QString &message);
-    auto GradedAnchorCandidates(const VSizeChart &chart) -> QVector<VGradedAnchor>;
+    auto GradedPieceChoices() -> QVector<VGradedPieceChoice>;
+    auto SelectedGradedSizes() const -> QStringList;
 
     void InitDimensionControls();
     void InitDimensionGradation(int index, const MeasurementDimension_p &dimension, const QPointer<QComboBox> &control);

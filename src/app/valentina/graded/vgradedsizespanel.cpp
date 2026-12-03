@@ -2,10 +2,10 @@
  **
  **  @file   vgradedsizespanel.cpp
  **  @author Valentina project
- **  @date   3 12, 2025
+ **  @date   15 6, 2025
  **
- **  @brief  The dock that holds the graded sizes controls: which size chart columns to stack, the anchor
- **          point they are lined up on, the action that draws them and one line of status.
+ **  @brief  The detail view's dock for the graded stack: which sizes, which pieces, and the point each
+ **          piece is lined up on.
  **  @copyright
  **  This source code is part of the Valentina project, a pattern making
  **  program, whose allow create and modeling patterns of clothing.
@@ -29,6 +29,7 @@
 
 #include "vgradedsizespanel.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -38,17 +39,15 @@
 #include <QVBoxLayout>
 #include <QVariant>
 
+
 //---------------------------------------------------------------------------------------------------------------------
 VGradedSizesPanel::VGradedSizesPanel(QWidget *parent)
   : QWidget(parent)
 {
-    m_hint = tr("Pick the sizes, then draw.");
+    m_hint = tr("Pick the sizes and the pieces, then draw.");
 
     m_sizes = new QListWidget(this);
     m_sizes->setMinimumWidth(140);
-
-    m_anchor = new QComboBox(this);
-    m_anchor->setMinimumWidth(140);
 
     m_draw = new QPushButton(tr("Draw"), this);
     auto *clear = new QPushButton(tr("Clear"), this);
@@ -61,11 +60,14 @@ VGradedSizesPanel::VGradedSizesPanel(QWidget *parent)
     buttons->addWidget(clear);
     buttons->addStretch(1);
 
+    m_piecesLayout = new QVBoxLayout();
+    m_piecesLayout->setContentsMargins(0, 0, 0, 0);
+
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(new QLabel(tr("Sizes to stack"), this));
     layout->addWidget(m_sizes, 1);
-    layout->addWidget(new QLabel(tr("Anchor point"), this));
-    layout->addWidget(m_anchor);
+    layout->addWidget(new QLabel(tr("Pieces and their anchor points"), this));
+    layout->addLayout(m_piecesLayout);
     layout->addLayout(buttons);
     layout->addWidget(m_status);
 
@@ -102,23 +104,86 @@ void VGradedSizesPanel::SetSizes(const QStringList &sizes, const QString &curren
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void VGradedSizesPanel::SetAnchors(const QVector<VGradedAnchor> &anchors, quint32 selected)
+void VGradedSizesPanel::SetPieces(const QVector<VGradedPieceChoice> &pieces)
 {
-    const QSignalBlocker blocker(m_anchor);
-    m_anchor->clear();
+    ClearRows();
 
-    for (const VGradedAnchor &anchor : anchors)
+    m_rows.reserve(pieces.size());
+    for (const VGradedPieceChoice &piece : pieces)
     {
-        m_anchor->addItem(anchor.name, QVariant::fromValue(anchor.id));
+        auto *check = new QCheckBox(piece.name, this);
+        check->setChecked(piece.graded);
+
+        auto *anchor = new QComboBox(this);
+        anchor->setMinimumWidth(120);
+        for (const VGradedAnchor &candidate : piece.anchors)
+        {
+            anchor->addItem(candidate.name, QVariant::fromValue(candidate.id));
+        }
+
+        if (piece.selectedAnchor != 0)
+        {
+            const int index = anchor->findData(QVariant::fromValue(piece.selectedAnchor));
+            if (index != -1)
+            {
+                anchor->setCurrentIndex(index);
+            }
+        }
+
+        // A piece without a chosen point cannot be drawn, so it cannot be ticked either.
+        check->setEnabled(anchor->count() > 0);
+        anchor->setEnabled(anchor->count() > 0);
+        if (anchor->count() == 0)
+        {
+            check->setChecked(false);
+            check->setToolTip(tr("This piece has no point to line its sizes up on."));
+        }
+
+        auto *row = new QHBoxLayout();
+        row->setContentsMargins(0, 0, 0, 0);
+        row->addWidget(check, 1);
+        row->addWidget(anchor);
+        m_piecesLayout->addLayout(row);
+
+        Row entry;
+        entry.pieceId = piece.pieceId;
+        entry.check = check;
+        entry.anchor = anchor;
+        m_rows.append(entry);
     }
 
-    if (selected != 0)
+    if (pieces.isEmpty())
     {
-        const int index = m_anchor->findData(QVariant::fromValue(selected));
-        if (index != -1)
+        auto *empty = new QLabel(tr("This pattern has no pieces yet."), this);
+        empty->setWordWrap(true);
+        m_piecesLayout->addWidget(empty);
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VGradedSizesPanel::ClearRows()
+{
+    m_rows.clear();
+
+    while (QLayoutItem *item = m_piecesLayout->takeAt(0))
+    {
+        if (QWidget *widget = item->widget(); widget != nullptr)
         {
-            m_anchor->setCurrentIndex(index);
+            widget->deleteLater();
         }
+        else if (QLayout *layout = item->layout(); layout != nullptr)
+        {
+            while (QLayoutItem *child = layout->takeAt(0))
+            {
+                if (QWidget *childWidget = child->widget(); childWidget != nullptr)
+                {
+                    childWidget->deleteLater();
+                }
+                delete child;
+            }
+            delete layout;
+        }
+        delete item;
     }
 }
 
@@ -150,10 +215,23 @@ auto VGradedSizesPanel::SelectedSizes() const -> QStringList
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizesPanel::AnchorId() const -> quint32
+auto VGradedSizesPanel::SelectedPieces() const -> QHash<quint32, quint32>
 {
-    const QVariant data = m_anchor->currentData();
-    return data.isValid() ? data.toUInt() : 0;
+    QHash<quint32, quint32> pieces;
+    for (const Row &row : m_rows)
+    {
+        if (row.check == nullptr || row.anchor == nullptr || not row.check->isChecked())
+        {
+            continue;
+        }
+
+        const QVariant data = row.anchor->currentData();
+        if (data.isValid() && data.toUInt() != 0)
+        {
+            pieces.insert(row.pieceId, data.toUInt());
+        }
+    }
+    return pieces;
 }
 
 //---------------------------------------------------------------------------------------------------------------------

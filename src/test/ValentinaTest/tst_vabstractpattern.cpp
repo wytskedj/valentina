@@ -39,6 +39,8 @@
 #include "../vmisc/literals.h"
 #include "../vmisc/vabstractvalapplication.h"
 #include "../vpatterndb/vcontainer.h"
+#include "../vpatterndb/vpiece.h"
+#include "../vpatterndb/vpiecenode.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
 #include "../vtools/undocommands/renameobject.h"
@@ -630,7 +632,15 @@ void TST_VAbstractPattern::GradedSizesRoundTrip()
     const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
                                            "<pattern><version>%1</version><unit>cm</unit>"
                                            "<measurements path=''/><increments/><previewCalculations/>"
-                                           "<draw><calculation/><modeling/><details/></draw></pattern>")
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><nodes>"
+                                           "<node idObject='5' type='NodePoint'/>"
+                                           "<node idObject='6' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "<detail id='14' name='Back'><nodes>"
+                                           "<node idObject='11' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "</details></draw></pattern>")
                                 .arg(VPatternConverter::PatternMaxVerStr);
     {
         QFile out(fileName);
@@ -642,12 +652,20 @@ void TST_VAbstractPattern::GradedSizesRoundTrip()
     doc.setXMLContent(fileName);
 
     // A pattern that never opened the graded stack reads as empty, not as a stale choice.
-    QCOMPARE(doc.GradedSizes(), QStringList());
-    QCOMPARE(doc.GradedAnchorId(), 0U);
+    QCOMPARE(doc.PieceGradedSizes(9), QStringList());
+    QCOMPARE(doc.PieceGradedAnchorId(9), 0U);
+    QVERIFY(doc.GradedPieces().isEmpty());
 
     const QStringList sizes{QStringLiteral("40"), QStringLiteral("42"), QStringLiteral("44")};
-    doc.SetGradedSizes(sizes);
-    doc.SetGradedAnchorId(4321U);
+    doc.SetPieceGradedSizes(9, sizes);
+    doc.SetPieceGradedAnchorId(9, 5U);
+    doc.SetPieceGradedSizes(14, QStringList{QStringLiteral("40"), QStringLiteral("42")});
+    doc.SetPieceGradedAnchorId(14, 11U);
+
+    // The choice sits on the piece, so the second piece keeps its own point.
+    QCOMPARE(doc.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(doc.PieceGradedAnchorId(14), 11U);
+    QCOMPARE(doc.GradedPieces().size(), 2);
 
     const QString savedName = fileName + QStringLiteral(".saved");
     QString error;
@@ -658,13 +676,15 @@ void TST_VAbstractPattern::GradedSizesRoundTrip()
 
     TestDoc reloaded;
     reloaded.setXMLContent(converter.Convert());
-    QCOMPARE(reloaded.GradedSizes(), sizes);
-    QCOMPARE(reloaded.GradedAnchorId(), 4321U);
+    QCOMPARE(reloaded.PieceGradedSizes(9), sizes);
+    QCOMPARE(reloaded.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(reloaded.PieceGradedAnchorId(14), 11U);
 
-    reloaded.SetGradedSizes(QStringList());
-    reloaded.SetGradedAnchorId(0U);
-    QCOMPARE(reloaded.GradedSizes(), QStringList());
-    QCOMPARE(reloaded.GradedAnchorId(), 0U);
+    reloaded.SetPieceGradedSizes(9, QStringList());
+    reloaded.SetPieceGradedAnchorId(9, 0U);
+    QCOMPARE(reloaded.PieceGradedSizes(9), QStringList());
+    QCOMPARE(reloaded.PieceGradedAnchorId(9), 0U);
+    QCOMPARE(reloaded.PieceGradedAnchorId(14), 11U);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -679,14 +699,15 @@ void TST_VAbstractPattern::GradedAnchorCandidatesSkipNonPoints()
     // A history record can outlive its object: this id is in no container at all.
     const quint32 goneId = arcId + 100;
 
-    TestDoc doc;
-    QVector<VToolRecord> *history = doc.getHistory();
-    history->append(VToolRecord(pointId, Tool::SinglePoint, 0));
-    history->append(VToolRecord(arcId, Tool::Arc, 0));
-    history->append(VToolRecord(goneId, Tool::EndLine, 0));
+    VPiece piece;
+    QVector<VPieceNode> nodes;
+    nodes.append(VPieceNode(pointId, Tool::SinglePoint, true));
+    nodes.append(VPieceNode(arcId, Tool::Arc, true));
+    nodes.append(VPieceNode(goneId, Tool::EndLine, true));
+    piece.GetPath().SetNodes(nodes);
 
     // A curve and a stale record must be skipped, not turned into anchors.
-    const QVector<quint32> candidates = doc.GradedAnchorCandidates(&data);
+    const QVector<quint32> candidates = VAbstractPattern::PieceAnchorCandidates(&data, piece);
     QCOMPARE(candidates.size(), 1);
     QCOMPARE(candidates.at(0), pointId);
 
@@ -696,4 +717,53 @@ void TST_VAbstractPattern::GradedAnchorCandidatesSkipNonPoints()
     QVERIFY(VAbstractPattern::GeometricPoint(&data, goneId).isNull());
     QVERIFY(VAbstractPattern::GeometricPoint(nullptr, pointId).isNull());
     QVERIFY(VAbstractPattern::GeometricPoint(&data, NULL_ID).isNull());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedStackMovesToThePiece()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    // A 1.2.4 file keeps the stack and its anchor on <measurements>; the anchor is a node of the first piece.
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>1.2.4</version><unit>cm</unit>"
+                                           "<measurements path='' gradedSizes='1 2' gradedAnchor='5'/>"
+                                           "<increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><nodes>"
+                                           "<node idObject='5' type='NodePoint'/>"
+                                           "<node idObject='6' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "<detail id='14' name='Back'><nodes>"
+                                           "<node idObject='11' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "</details></draw></pattern>");
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    VPatternConverter converter(fileName);
+    const QString converted = converter.Convert();
+    QVERIFY(not converted.isEmpty());
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    // The piece that holds the anchor keeps the stack; the other piece stays out of it.
+    QCOMPARE(doc.PieceGradedSizes(9), QStringList({QStringLiteral("1"), QStringLiteral("2")}));
+    QCOMPARE(doc.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(doc.PieceGradedSizes(14), QStringList());
+    QCOMPARE(doc.PieceGradedAnchorId(14), 0U);
+    QCOMPARE(doc.GradedPieces(), QVector<quint32>{9});
+
+    // Nothing is left on the pattern itself.
+    const QDomNodeList measurements = doc.elementsByTagName(QStringLiteral("measurements"));
+    QVERIFY(measurements.size() == 1);
+    QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedSizes")));
+    QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedAnchor")));
 }

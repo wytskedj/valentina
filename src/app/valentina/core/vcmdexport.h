@@ -31,6 +31,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QHash>
 #include <QTextStream>
 #include <memory>
 #include <vector>
@@ -96,8 +97,8 @@ public:
     auto OptGradedOut() const -> QString;
     //@brief size chart column the graded sizes helper evaluates, or empty string
     auto OptGradedSize() const -> QString;
-    //@brief anchor point id the graded sizes helper lines the sizes up on, or 0
-    auto OptGradedAnchor() const -> quint32;
+    //@brief piece id and anchor point id pairs the graded sizes helper lines each piece's sizes up on
+    auto OptGradedAnchors() const -> QHash<quint32, quint32>;
 
     auto ExportXScale() const -> qreal;
     auto ExportYScale() const -> qreal;

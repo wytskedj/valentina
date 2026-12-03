@@ -2715,30 +2715,57 @@ auto MainWindow::EnsureGradedSizesDock() -> VGradedSizesPanel *
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto MainWindow::GradedAnchorCandidates(const VSizeChart &chart) -> QVector<VGradedAnchor>
+auto MainWindow::GradedPieceChoices() -> QVector<VGradedPieceChoice>
 {
-    Q_UNUSED(chart)
+    QVector<VGradedPieceChoice> choices;
+    if (doc == nullptr || pattern == nullptr)
+    {
+        return choices;
+    }
 
-    QVector<VGradedAnchor> anchors;
-
-    // The history holds curves, arcs and splines too; only records that carry a real point can be an anchor.
+    // A piece is lined up on one of its own points, so every piece carries its own list of candidates.
     try
     {
-        const QVector<quint32> candidates = doc->GradedAnchorCandidates(pattern);
-        anchors.reserve(candidates.size());
-        for (const quint32 id : candidates)
+        const QHash<quint32, VPiece> *pieces = pattern->DataPieces();
+        if (pieces == nullptr)
         {
-            VGradedAnchor anchor;
-            anchor.id = id;
+            return choices;
+        }
 
-            const QSharedPointer<VPointF> point = VAbstractPattern::GeometricPoint(pattern, id);
-            anchor.name = point.isNull() ? QString() : point->ObjectName();
-            if (anchor.name.isEmpty())
+        choices.reserve(pieces->size());
+        for (auto it = pieces->constBegin(); it != pieces->constEnd(); ++it)
+        {
+            const quint32 pieceId = it.key();
+            const VPiece &piece = it.value();
+
+            VGradedPieceChoice choice;
+            choice.pieceId = pieceId;
+            choice.name = piece.GetName();
+            choice.selectedAnchor = doc->PieceGradedAnchorId(pieceId);
+            choice.graded = choice.selectedAnchor != 0 && not doc->PieceGradedSizes(pieceId).isEmpty();
+
+            for (const quint32 id : VAbstractPattern::PieceAnchorCandidates(pattern, piece))
             {
-                anchor.name = QString::number(id);
+                VGradedAnchor anchor;
+                anchor.id = id;
+
+                const QSharedPointer<VPointF> point = VAbstractPattern::GeometricPoint(pattern, id);
+                anchor.name = point.isNull() ? QString() : point->ObjectName();
+                if (anchor.name.isEmpty())
+                {
+                    anchor.name = QString::number(id);
+                }
+
+                choice.anchors.append(anchor);
             }
 
-            anchors.append(anchor);
+            // Offer the first point of the piece instead of an empty box, so a row can be ticked right away.
+            if (choice.selectedAnchor == 0 && not choice.anchors.isEmpty())
+            {
+                choice.selectedAnchor = choice.anchors.constFirst().id;
+            }
+
+            choices.append(choice);
         }
     }
     catch (const VException &e)
@@ -2746,7 +2773,30 @@ auto MainWindow::GradedAnchorCandidates(const VSizeChart &chart) -> QVector<VGra
         qCWarning(vMainWindow, "%s", qUtf8Printable(e.ErrorMessage()));
     }
 
-    return anchors;
+    return choices;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::SelectedGradedSizes() const -> QStringList
+{
+    QStringList sizes;
+    if (doc == nullptr)
+    {
+        return sizes;
+    }
+
+    for (const quint32 pieceId : doc->GradedPieces())
+    {
+        for (const QString &size : doc->PieceGradedSizes(pieceId))
+        {
+            if (not sizes.contains(size))
+            {
+                sizes.append(size);
+            }
+        }
+    }
+
+    return sizes;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -2781,8 +2831,8 @@ void MainWindow::RefreshGradedSizesDock()
         return;
     }
 
-    m_gradedPanel->SetSizes(chart->Sizes(), doc->SizeChartColumn(), doc->GradedSizes());
-    m_gradedPanel->SetAnchors(GradedAnchorCandidates(*chart), doc->GradedAnchorId());
+    m_gradedPanel->SetSizes(chart->Sizes(), doc->SizeChartColumn(), SelectedGradedSizes());
+    m_gradedPanel->SetPieces(GradedPieceChoices());
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -2803,10 +2853,10 @@ void MainWindow::DrawGradedSizes()
             return;
         }
 
-        const quint32 anchorId = m_gradedPanel->AnchorId();
-        if (anchorId == 0)
+        const QHash<quint32, quint32> anchors = m_gradedPanel->SelectedPieces();
+        if (anchors.isEmpty())
         {
-            m_gradedPanel->SetStatus(tr("Pick the point the sizes are lined up on."));
+            m_gradedPanel->SetStatus(tr("Tick the pieces to grade and pick the point each one is lined up on."));
             return;
         }
 
@@ -2863,7 +2913,7 @@ void MainWindow::DrawGradedSizes()
         }
 
         const QVector<VGradedSizeGeometry> geometry =
-            VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchorId, &error,
+            VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchors, &error,
                                    [this](const QString &size) -> bool
                                    {
                                        m_gradedPanel->SetStatus(tr("Evaluated size %1").arg(size));
@@ -2881,8 +2931,11 @@ void MainWindow::DrawGradedSizes()
             return;
         }
 
-        doc->SetGradedSizes(sizes);
-        doc->SetGradedAnchorId(anchorId);
+        for (auto it = anchors.constBegin(); it != anchors.constEnd(); ++it)
+        { // The stack is a per-piece choice, so it is remembered on the piece that was drawn.
+            doc->SetPieceGradedSizes(it.key(), sizes);
+            doc->SetPieceGradedAnchorId(it.key(), it.value());
+        }
 
         ClearGradedSizes();
 
@@ -2908,7 +2961,7 @@ void MainWindow::DrawGradedSizes()
 
         ShowGradedOverlay();
 
-        m_gradedPanel->SetStatus(tr("%1 sizes stacked on the chosen point.").arg(geometry.size()));
+        m_gradedPanel->SetStatus(tr("%1 sizes stacked for %2 pieces.").arg(geometry.size()).arg(anchors.size()));
     }
     catch (const VException &e)
     {
@@ -2978,7 +3031,7 @@ void MainWindow::DoGradedSizeHelper(const VCommandLinePtr &cmd)
     // the offscreen one is not that on every machine, so the console route is the one that holds.
     const QString outputPath = cmd->OptGradedOut();
     const QString size = cmd->OptGradedSize();
-    const quint32 anchorId = cmd->OptGradedAnchor();
+    const QHash<quint32, quint32> anchors = cmd->OptGradedAnchors();
 
     auto Fail = [&outputPath](const QString &message)
     {
@@ -2996,7 +3049,7 @@ void MainWindow::DoGradedSizeHelper(const VCommandLinePtr &cmd)
         QCoreApplication::exit(V_EX_DATAERR);
     };
 
-    if (size.isEmpty() || anchorId == 0)
+    if (size.isEmpty() || anchors.isEmpty())
     {
         Fail(tr("The graded size request is incomplete."));
         return;
@@ -3023,7 +3076,7 @@ void MainWindow::DoGradedSizeHelper(const VCommandLinePtr &cmd)
     QJsonObject json;
     try
     {
-        json = VGradedSizes::GeometryForCurrentSize(doc, pattern, size, anchorId, &error);
+        json = VGradedSizes::GeometryForCurrentSize(doc, pattern, size, anchors, &error);
     }
     catch (const VException &e)
     { // A pattern the helper cannot read is a message for the window, not a reason to end the helper.

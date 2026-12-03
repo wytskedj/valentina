@@ -60,8 +60,8 @@ class QDomElement;
  */
 
 const QString VPatternConverter::PatternMinVerStr = QStringLiteral("0.1.4");                     // NOLINT
-const QString VPatternConverter::PatternMaxVerStr = QStringLiteral("1.2.4");                     // NOLINT
-const QString VPatternConverter::CurrentSchema = QStringLiteral("://schema/pattern/v1.2.4.xsd"); // NOLINT
+const QString VPatternConverter::PatternMaxVerStr = QStringLiteral("1.2.5");                     // NOLINT
+const QString VPatternConverter::CurrentSchema = QStringLiteral("://schema/pattern/v1.2.5.xsd"); // NOLINT
 
 // VPatternConverter::PatternMinVer; // <== DON'T FORGET TO UPDATE TOO!!!!
 // VPatternConverter::PatternMaxVer; // <== DON'T FORGET TO UPDATE TOO!!!!
@@ -551,7 +551,8 @@ auto VPatternConverter::XSDSchemas() -> QHash<unsigned int, QString>
         std::make_pair(FormatVersion(1, 2, 1), QStringLiteral("://schema/pattern/v1.2.1.xsd")),
         std::make_pair(FormatVersion(1, 2, 2), QStringLiteral("://schema/pattern/v1.2.2.xsd")),
         std::make_pair(FormatVersion(1, 2, 3), QStringLiteral("://schema/pattern/v1.2.3.xsd")),
-        std::make_pair(FormatVersion(1, 2, 4), CurrentSchema)};
+        std::make_pair(FormatVersion(1, 2, 4), QStringLiteral("://schema/pattern/v1.2.4.xsd")),
+        std::make_pair(FormatVersion(1, 2, 5), CurrentSchema)};
 
     return schemas;
 }
@@ -706,6 +707,10 @@ void VPatternConverter::ApplyPatches()
             ValidateXML(CurrentSchema);
             Q_FALLTHROUGH();
         case FormatVersion(1, 2, 4):
+            ToV1_2_5();
+            ValidateXML(CurrentSchema);
+            Q_FALLTHROUGH();
+        case FormatVersion(1, 2, 5):
             break;
         default:
             InvalidVersion(m_ver);
@@ -723,7 +728,7 @@ void VPatternConverter::DowngradeToCurrentMaxVersion()
 auto VPatternConverter::IsReadOnly() const -> bool
 {
     // Check if attribute readOnly was not changed in file format
-    Q_STATIC_ASSERT_X(VPatternConverter::PatternMaxVer == FormatVersion(1, 2, 4), "Check attribute readOnly.");
+    Q_STATIC_ASSERT_X(VPatternConverter::PatternMaxVer == FormatVersion(1, 2, 5), "Check attribute readOnly.");
 
     // Possibly in future attribute readOnly will change position etc.
     // For now position is the same for all supported format versions.
@@ -981,6 +986,70 @@ void VPatternConverter::ToV1_2_3()
     // version.
     SetVersion(QStringLiteral("1.2.3"));
     Save();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPatternConverter::ToV1_2_5()
+{
+    // TODO. Delete if minimal supported version is 1.2.5
+    Q_STATIC_ASSERT_X(VPatternConverter::PatternMinVer < FormatVersion(1, 2, 5), "Time to refactor the code.");
+
+    // Version 1.2.5 moves the graded stack from the pattern onto the piece. Until 1.2.4 there was one anchor for the
+    // whole pattern; from 1.2.5 every piece lines its own sizes up on a point of its own. The old global pair belongs
+    // to the piece that contains the anchor point, and a pattern whose anchor names no node of any piece loses it.
+    QDomElement measurements = UniqueTag(QStringLiteral("measurements"));
+    if (not measurements.isNull())
+    {
+        const QString sizes = measurements.attribute(QStringLiteral("gradedSizes")).simplified();
+        const QString anchor = measurements.attribute(QStringLiteral("gradedAnchor"));
+
+        measurements.removeAttribute(QStringLiteral("gradedSizes"));
+        measurements.removeAttribute(QStringLiteral("gradedAnchor"));
+
+        if (not anchor.isEmpty() && anchor != QChar('0'))
+        {
+            bool ok = false;
+            const int anchorId = anchor.toInt(&ok);
+            QDomElement detail = ok ? DetailWithNode(anchorId) : QDomElement();
+
+            if (not detail.isNull())
+            {
+                if (not sizes.isEmpty())
+                {
+                    detail.setAttribute(QStringLiteral("gradedSizes"), sizes);
+                }
+                detail.setAttribute(QStringLiteral("gradedAnchor"), anchor);
+            }
+        }
+    }
+
+    SetVersion(QStringLiteral("1.2.5"));
+    Save();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPatternConverter::DetailWithNode(int nodeId) const -> QDomElement
+{
+    const QDomNodeList details = elementsByTagName(QStringLiteral("detail"));
+    for (int i = 0; i < details.size(); ++i)
+    {
+        const QDomElement detail = details.at(i).toElement();
+        if (detail.isNull())
+        {
+            continue;
+        }
+
+        const QDomNodeList nodes = detail.elementsByTagName(QStringLiteral("node"));
+        for (int j = 0; j < nodes.size(); ++j)
+        {
+            if (nodes.at(j).toElement().attribute(QStringLiteral("idObject")).toInt() == nodeId)
+            {
+                return detail;
+            }
+        }
+    }
+
+    return {};
 }
 
 //---------------------------------------------------------------------------------------------------------------------

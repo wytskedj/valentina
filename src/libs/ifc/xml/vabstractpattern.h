@@ -51,6 +51,7 @@
 class QDomElement;
 template<typename T>
 class QFutureWatcher;
+class VPiece;
 class VPiecePath;
 class VPieceNode;
 class VPatternImage;
@@ -186,22 +187,29 @@ public:
     auto SizeChartColumn() const -> QString;
     void SetSizeChartColumn(const QString &column);
 
-    /** @brief GradedSizes the size chart columns the graded-size view stacks, space separated. */
-    auto GradedSizes() const -> QStringList;
-    void SetGradedSizes(const QStringList &sizes);
+    /**
+     * @brief PieceGradedSizes the size chart columns this piece is graded in, space separated.
+     *
+     * The columns are stored on the piece element, because every piece is lined up on a point of its own.
+     */
+    auto PieceGradedSizes(quint32 pieceId) const -> QStringList;
+    void SetPieceGradedSizes(quint32 pieceId, const QStringList &sizes);
 
-    /** @brief GradedAnchorId record id of the point every graded size is lined up on. Zero means unset. */
-    auto GradedAnchorId() const -> quint32;
-    void SetGradedAnchorId(quint32 id);
+    /** @brief PieceGradedAnchorId record id of the point this piece is lined up on. Zero means unset. */
+    auto PieceGradedAnchorId(quint32 pieceId) const -> quint32;
+    void SetPieceGradedAnchorId(quint32 pieceId, quint32 id);
+
+    /** @brief GradedPieces ids of the detail elements that carry graded data. */
+    auto GradedPieces() const -> QVector<quint32>;
 
     /**
-     * @brief GradedAnchorCandidates record ids of the history entries that are real points of @p data.
+     * @brief PieceAnchorCandidates record ids of the nodes of @p piece that are real points of @p data.
      *
-     * The graded-size view lines every size up on one point, so a curve, an arc or a stale record must never
-     * reach the list. VContainer::GeometricObject() throws for anything that is not the requested type, so the
-     * type is decided against the container and never assumed from the history.
+     * A piece is lined up on one of its own nodes, so a curve, an arc or a stale record must never reach the
+     * list. VContainer::GeometricObject() throws for anything that is not the requested type, so the type is
+     * decided against the container and never assumed from the node.
      */
-    auto GradedAnchorCandidates(const VContainer *data) const -> QVector<quint32>;
+    static auto PieceAnchorCandidates(const VContainer *data, const VPiece &piece) -> QVector<quint32>;
 
     /**
      * @brief GeometricPoint the object @p id of @p data as a point, or null when it is not a point there.
@@ -532,8 +540,8 @@ protected:
     QString m_MPath{};
     QString m_sizeChartPath{};
     QString m_sizeChartColumn{};
-    QStringList m_gradedSizes{};
-    quint32 m_gradedAnchorId{0};
+    QHash<quint32, QStringList> m_gradedPieceSizes{};
+    QHash<quint32, quint32> m_gradedPieceAnchors{};
     QString m_watermarkPath{};
     QString m_companyName{};
 
@@ -567,8 +575,8 @@ protected:
     auto ReadMPath() const -> QString;
     auto ReadSizeChartPath() const -> QString;
     auto ReadSizeChartColumn() const -> QString;
-    auto ReadGradedSizes() const -> QStringList;
-    auto ReadGradedAnchorId() const -> quint32;
+    auto ReadGradedPieces() -> void;
+    auto GradedPieceElement(quint32 pieceId) -> QDomElement;
     auto ReadWatermarkPath() const -> QString;
     auto ReadCompanyName() const -> QString;
 

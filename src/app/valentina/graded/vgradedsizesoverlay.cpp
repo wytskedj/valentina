@@ -110,19 +110,23 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
     m_sizes.clear();
     m_boundingRect = QRectF();
 
-    QPointF currentAnchor;
-    bool haveCurrentAnchor = false;
+    // Each piece is lined up on a point of its own, so the shift is taken per piece from the pattern's own size.
+    QHash<quint32, QPointF> currentAnchors;
     for (const VGradedSizeGeometry &size : geometry)
     {
-        if (size.size == currentSize)
+        if (size.size != currentSize)
         {
-            currentAnchor = size.anchor;
-            haveCurrentAnchor = true;
-            break;
+            continue;
         }
+
+        for (auto it = size.pieces.constBegin(); it != size.pieces.constEnd(); ++it)
+        {
+            currentAnchors.insert(it.key(), it.value().anchor);
+        }
+        break;
     }
 
-    if (not haveCurrentAnchor)
+    if (currentAnchors.isEmpty())
     { // Without the pattern's own size there is nothing to line the other sizes up on.
         update();
         return;
@@ -135,16 +139,24 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
         placed.size = size.size;
         placed.current = size.size == currentSize;
 
-        const QPointF shift = currentAnchor - size.anchor;
         placed.pieces.reserve(size.pieces.size());
         for (auto it = size.pieces.constBegin(); it != size.pieces.constEnd(); ++it)
         {
+            const VGradedPieceGeometry &pieceGeometry = it.value();
+            const auto currentAnchor = currentAnchors.constFind(it.key());
+            if (currentAnchor == currentAnchors.constEnd())
+            { // This piece is not part of the pattern's own size, so it has nothing to sit on.
+                continue;
+            }
+
+            const QPointF shift = currentAnchor.value() - pieceGeometry.anchor;
+
             PlacedPiece placedPiece;
-            for (const QPolygonF &polygon : it.value().seam)
+            for (const QPolygonF &polygon : pieceGeometry.seam)
             {
                 placedPiece.seam.append(polygon.translated(shift));
             }
-            for (const QPolygonF &polygon : it.value().allowance)
+            for (const QPolygonF &polygon : pieceGeometry.allowance)
             {
                 placedPiece.allowance.append(polygon.translated(shift));
             }

@@ -30,6 +30,7 @@
 #ifndef VGRADEDSIZESENGINE_H
 #define VGRADEDSIZESENGINE_H
 
+#include <QHash>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -54,9 +55,12 @@ auto MissingValues(const VSizeChart &chart, const QStringList &rows, const QStri
 /**
  * @brief GeometryForCurrentSize reads the seeded geometry out of a parsed pattern. Only a process
  * that just parsed this pattern may call it: it works on the container the parse produced.
+ *
+ * @p anchors maps a piece id to the point of that piece its sizes are lined up on. A piece without
+ * an entry is left out, and every graded piece carries the position of its own anchor at @p size.
  */
-auto GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data, const QString &size, quint32 anchorId,
-                            QString *error) -> QJsonObject;
+auto GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data, const QString &size,
+                            const QHash<quint32, quint32> &anchors, QString *error) -> QJsonObject;
 
 /**
  * @brief Evaluate runs the helper process once per size. Each run parses the pattern in its own
@@ -68,8 +72,9 @@ auto GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data,
  * stores them, relative to the pattern), copied into the run's temporary directory under the same
  * relative names. An absolute companion path is left where it is; only the pattern is locked.
  */
-auto Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes, quint32 anchorId,
-              QString *error, const std::function<bool(const QString &size)> &progress = {})
+auto Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes,
+              const QHash<quint32, quint32> &anchors, QString *error,
+              const std::function<bool(const QString &size)> &progress = {})
     -> QVector<VGradedSizeGeometry>;
 } // namespace VGradedSizes
 

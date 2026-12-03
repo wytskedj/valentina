@@ -388,16 +388,41 @@ auto VCommandLine::OptGradedSize() const -> QString
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VCommandLine::OptGradedAnchor() const -> quint32
+auto VCommandLine::OptGradedAnchors() const -> QHash<quint32, quint32>
 {
+    QHash<quint32, quint32> anchors;
     if (not IsGradedSizeHelperEnabled())
     {
-        return 0;
+        return anchors;
     }
 
-    bool ok = false;
-    const quint32 id = OptionValue(LONG_OPTION_GRADED_ANCHOR).toUInt(&ok);
-    return ok ? id : 0;
+    // One pair per graded piece: "pieceId:anchorId", comma separated. Every piece is lined up on a point
+    // of its own, so a single id cannot express the choice.
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    const QStringList entries = OptionValue(LONG_OPTION_GRADED_ANCHOR).split(',', Qt::SkipEmptyParts);
+#else
+    const QStringList entries = OptionValue(LONG_OPTION_GRADED_ANCHOR).split(',', QString::SkipEmptyParts);
+#endif
+
+    for (const QString &entry : entries)
+    {
+        const QStringList pair = entry.split(':');
+        if (pair.size() != 2)
+        {
+            continue;
+        }
+
+        bool pieceOk = false;
+        bool anchorOk = false;
+        const quint32 piece = pair.at(0).trimmed().toUInt(&pieceOk);
+        const quint32 anchor = pair.at(1).trimmed().toUInt(&anchorOk);
+        if (pieceOk && anchorOk && piece != 0 && anchor != 0)
+        {
+            anchors.insert(piece, anchor);
+        }
+    }
+
+    return anchors;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -723,8 +748,9 @@ void VCommandLine::InitCommandLineOptions()
          translate("VCommandLine", "The size chart column to evaluate in graded sizes mode."),
          translate("VCommandLine", "The size")},
         {LONG_OPTION_GRADED_ANCHOR,
-         translate("VCommandLine", "The anchor point id the graded sizes are lined up on."),
-         translate("VCommandLine", "The point id")},
+         translate("VCommandLine",
+                   "The anchor point of each graded piece, as pieceId:anchorId pairs, comma separated."),
+         translate("VCommandLine", "The pairs")},
 
         {LONG_OPTION_DIMENSION_A,
          translate("VCommandLine", "Set base for dimension A in the multisize measurements units (export mode)."),

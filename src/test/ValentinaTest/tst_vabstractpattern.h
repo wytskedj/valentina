@@ -63,6 +63,8 @@ private slots:
     void GradedSizesRoundTrip();
     // The anchor list must hold real points only; a curve or a stale record must not end the program
     void GradedAnchorCandidatesSkipNonPoints();
+    // A 1.2.4 pattern kept the graded stack on the pattern; 1.2.5 moves it to the piece holding the anchor
+    void GradedStackMovesToThePiece();
 
 private:
     Q_DISABLE_COPY_MOVE(TST_VAbstractPattern) // NOLINT
