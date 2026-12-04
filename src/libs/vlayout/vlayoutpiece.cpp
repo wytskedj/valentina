@@ -2418,10 +2418,13 @@ void VLayoutPiece::CreateGradedContoursItems(QGraphicsItem *parent) const
 
         // One item per size is what makes a stroke per size possible: a single path draws every one of its subpaths
         // with one pen, and every writer here renders items, never subpaths.
+        //
+        // The pen is measured in layout units, like every other line of a detail (`GetMainItem`, the grainline, the
+        // notches). A cosmetic pen would be measured in device pixels: it never scales with the sheet, so on a
+        // fitted A0 preview it is a third of a pixel wide and the extra size is invisible although it is drawn.
         QPen pen(Qt::black);
         pen.setStyle(contour.penStyle);
         pen.setWidthF(width);
-        pen.setCosmetic(true);
         pathItem->setPen(pen);
 
         rows.append({contour.size, contour.penStyle});

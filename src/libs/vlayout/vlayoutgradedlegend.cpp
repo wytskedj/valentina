@@ -80,10 +80,11 @@ void VLayoutGradedLegend::paint(QPainter *painter, const QStyleOptionGraphicsIte
         const Row &row = m_rows.at(i);
         const qreal y = margin + rowHeight * static_cast<qreal>(i) + rowHeight / 2.;
 
+        // Not cosmetic: the sample row is measured in layout units like the strokes it explains, so it thickens
+        // with the sheet instead of staying a third of a device pixel.
         QPen pen(Qt::black);
         pen.setStyle(row.style);
         pen.setWidthF(width);
-        pen.setCosmetic(true);
         painter->setPen(pen);
         painter->drawLine(QLineF(margin, y, margin + sample, y));
 

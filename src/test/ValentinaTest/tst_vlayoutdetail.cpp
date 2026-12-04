@@ -30,7 +30,12 @@
 #include "../vlayout/vlayoutgradedlegend.h"
 #include "../vlayout/vlayoutpiece.h"
 
+#include "../vlayout/vlayoutpaper.h"
+
 #include <QDataStream>
+#include <QGraphicsRectItem>
+#include <QImage>
+#include <QPainter>
 #include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QPen>
@@ -435,4 +440,207 @@ void TST_VLayoutDetail::GradedContoursReachTheScene() const
     QVERIFY(piece.MappedDetailBoundingRect().right() >= 108);
 
     delete item; // NOLINT(cppcoreguidelines-owning-memory)
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A sheet is pixels. Two sizes on one detail are only real when a raster of the paper, drawn the way the exporters
+// draw it, carries a stroke from each: the pattern's own size solid, the extra size dashed. Counting items proves
+// nothing, because an item can be present and still paint nothing.
+void TST_VLayoutDetail::TwoSizesArePainted() const
+{
+    auto square = [](qreal left, qreal top, qreal right, qreal bottom) -> QVector<VLayoutPoint>
+    {
+        return {VLayoutPoint(left, top), VLayoutPoint(right, top), VLayoutPoint(right, bottom),
+                VLayoutPoint(left, bottom), VLayoutPoint(left, top)};
+    };
+
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = false;
+    parts.contour = square(0, 0, 100, 100);
+    parts.ownSize = QStringLiteral("1");
+
+    VLayoutGradedContour bigger;
+    bigger.size = QStringLiteral("2");
+    bigger.penStyle = Qt::DashLine;
+    bigger.contour = square(30, 30, 170, 170);
+    parts.gradedContours = {bigger};
+
+    VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+    // The scene the preview builds: a paper sheet, then the details on top.
+    VLayoutPaper paper;
+    paper.SetDetails(QVector<VLayoutPiece>{piece});
+
+    auto *scene = new QGraphicsScene(); // NOLINT(cppcoreguidelines-owning-memory)
+    scene->setBackgroundBrush(QBrush(QColor(Qt::gray)));
+    auto *sheet = new QGraphicsRectItem(QRectF(0, 0, 220, 220)); // NOLINT
+    sheet->setBrush(Qt::white);
+    sheet->setPen(Qt::NoPen);
+    scene->addItem(sheet);
+    const QList<QGraphicsItem *> details = paper.GetItemDetails(false, false, false);
+    for (QGraphicsItem *detail : details)
+    {
+        scene->addItem(detail);
+    }
+
+    // 1:1 in millimetres: one millimetre of paper is ToPixel(1, Mm) pixels of the layout.
+    const qreal pxPerMm = ToPixel(1, Unit::Mm);
+    const qreal mmPerPx = 1.0 / pxPerMm;
+    const QSizeF mm(220 * mmPerPx, 220 * mmPerPx);
+    QImage image(QSize(qCeil(mm.width() * pxPerMm), qCeil(mm.height() * pxPerMm)), QImage::Format_ARGB32);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        scene->render(&painter, QRectF(QPointF(0, 0), QSizeF(image.size())), QRectF(0, 0, 220, 220),
+                      Qt::IgnoreAspectRatio);
+    }
+
+    auto dark = [&image](int x, int y) -> bool
+    {
+        if (x < 0 || y < 0 || x >= image.width() || y >= image.height())
+        {
+            return false;
+        }
+        return image.pixelColor(x, y).lightness() < 245;
+    };
+
+    auto columnRuns = [&](qreal x, qreal from, qreal to) -> int
+    {
+        const int cx = qRound(x);
+        int runs = 0;
+        bool inside = false;
+        for (int y = qRound(from); y <= qRound(to); ++y)
+        {
+            const bool hit = dark(cx - 1, y) || dark(cx, y) || dark(cx + 1, y);
+            if (hit && not inside)
+            {
+                ++runs;
+            }
+            inside = hit;
+        }
+        return runs;
+    };
+
+    auto rowRuns = [&](qreal y, qreal from, qreal to) -> int
+    {
+        const int cy = qRound(y);
+        int runs = 0;
+        bool inside = false;
+        for (int x = qRound(from); x <= qRound(to); ++x)
+        {
+            const bool hit = dark(x, cy - 1) || dark(x, cy) || dark(x, cy + 1);
+            if (hit && not inside)
+            {
+                ++runs;
+            }
+            inside = hit;
+        }
+        return runs;
+    };
+
+    // The own size's right edge at x = 100: solid, so one run over its whole length.
+    const int ownRuns = columnRuns(100, 2, 98);
+    // The extra size's right edge at x = 170: dashed, so many runs.
+    const int gradedRuns = columnRuns(170, 32, 168);
+    // The extra size's top edge at y = 30: the same story, counted along the stroke.
+    const int gradedTopRuns = rowRuns(30, 32, 168);
+
+    qDebug().noquote() << "own column runs" << ownRuns << "| graded column runs" << gradedRuns << "| graded row runs"
+                       << gradedTopRuns;
+
+    // A scanline through both squares: the own size ends at x = 100, the extra one starts at 30 and ends at 170.
+    const int cy = 120;
+    QVector<int> crossings;
+    for (int x = 0; x < image.width(); ++x)
+    {
+        if ((dark(x, cy) || dark(x, cy - 1) || dark(x, cy + 1)) && not (x > 0 && (dark(x - 1, cy) || dark(x - 1, cy - 1) || dark(x - 1, cy + 1)))) { crossings.append(qRound(x * mmPerPx)); }
+    }
+    qDebug().noquote() << "crossings at y=120 (layout units)" << crossings;
+
+    // Ink outside the own size's outline can only come from the extra size: nothing else is on the sheet.
+    int inkOutsideOwn = 0;
+    const int ownRight = 105;
+    const int ownBottom = 105;
+    for (int y = ownBottom; y < image.height(); ++y)
+    {
+        for (int x = ownRight; x < image.width(); ++x)
+        {
+            if (dark(x, y))
+            {
+                ++inkOutsideOwn;
+            }
+        }
+    }
+    qDebug().noquote() << "dark pixels outside the own size" << inkOutsideOwn;
+
+    // The window shows the sheet fitted, not at 1:1: an A0 page in a 1200 px wide view is about four times smaller
+    // than the paper. A stroke that only lives at 1:1 is a stroke nobody sees, so the same paper is measured again
+    // at 4x, the way a fitted preview draws it.
+    const int zoom = 4;
+    QImage fitted(QSize(image.width() * zoom, image.height() * zoom), QImage::Format_ARGB32);
+    fitted.fill(Qt::white);
+    {
+        QPainter painter(&fitted);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.scale(zoom, zoom);
+        scene->render(&painter, QRectF(QPointF(0, 0), QSizeF(image.size())), QRectF(0, 0, 220, 220),
+                      Qt::IgnoreAspectRatio);
+    }
+    auto fittedDark = [&fitted](int x, int y) -> bool
+    {
+        if (x < 0 || y < 0 || x >= fitted.width() || y >= fitted.height())
+        {
+            return false;
+        }
+        return fitted.pixelColor(x, y).lightness() < 245;
+    };
+    auto fittedBandInk = [&](qreal x, qreal from, qreal to) -> int
+    {
+        const int cx = static_cast<int>(x * zoom);
+        int inked = 0;
+        for (int y = static_cast<int>(from * zoom); y <= static_cast<int>(to * zoom); ++y)
+        {
+            for (int dx = -6; dx <= 6; ++dx)
+            {
+                if (fittedDark(cx + dx, y))
+                {
+                    ++inked;
+                }
+            }
+        }
+        return inked;
+    };
+    const int fittedGradedInk = fittedBandInk(170, 32, 168);
+
+    int fittedGradedRuns = 0;
+    {
+        const int cx = 170 * zoom;
+        bool inside = false;
+        for (int y = 32 * zoom; y <= 168 * zoom; ++y)
+        {
+            const bool hit = fittedDark(cx - 2, y) || fittedDark(cx - 1, y) || fittedDark(cx, y) || fittedDark(cx + 1, y)
+                             || fittedDark(cx + 2, y);
+            if (hit && not inside)
+            {
+                ++fittedGradedRuns;
+            }
+            inside = hit;
+        }
+    }
+    qDebug().noquote() << "fitted 4x: graded stroke inked" << fittedGradedInk << "| graded runs" << fittedGradedRuns;
+
+    QVERIFY2(fittedGradedInk > 0, qPrintable(QStringLiteral("fitted graded ink: %1").arg(fittedGradedInk)));
+    QVERIFY2(fittedGradedRuns >= 5, qPrintable(QStringLiteral("fitted graded runs: %1").arg(fittedGradedRuns)));
+
+    QCOMPARE(ownRuns, 1);
+    QVERIFY2(gradedRuns >= 5, qPrintable(QStringLiteral("graded column runs: %1").arg(gradedRuns)));
+    QVERIFY2(gradedTopRuns >= 5, qPrintable(QStringLiteral("graded row runs: %1").arg(gradedTopRuns)));
+    QVERIFY2(inkOutsideOwn > 100, qPrintable(QStringLiteral("ink outside the own size: %1").arg(inkOutsideOwn)));
+
+    delete scene; // NOLINT(cppcoreguidelines-owning-memory)
 }
