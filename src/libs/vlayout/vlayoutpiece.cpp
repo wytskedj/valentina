@@ -1777,6 +1777,50 @@ auto VLayoutPiece::GradedContoursPath(bool mapped) const -> QPainterPath
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VLayoutPiece::GradedContourPen(const VLayoutGradedContour &contour, qreal penWidth, const QColor &color) -> QPen
+{
+    // The pen is measured in layout units, like every other line of a detail (GetMainItem, the grainline, the
+    // notches). A cosmetic pen would be measured in device pixels: it never scales with the drawing, so on a fitted
+    // A0 preview it is a third of a pixel wide and the extra size is invisible although it is drawn.
+    QPen pen(color);
+    pen.setStyle(contour.penStyle);
+    pen.setWidthF(penWidth);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    return pen;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VLayoutPiece::PaintGradedContours(QPainter *painter, qreal penWidth, const QColor &color,
+                                       const QLineF &mirrorLine) const
+{
+    if (painter == nullptr || d->m_gradedContours.isEmpty())
+    {
+        return;
+    }
+
+    QPainterStateGuard const guard(painter);
+    painter->setBrush(Qt::NoBrush);
+
+    for (const VLayoutGradedContour &contour : d->m_gradedContours)
+    {
+        const QPainterPath path = GradedContourPath(contour, true);
+        if (path.isEmpty())
+        {
+            continue;
+        }
+
+        painter->setPen(GradedContourPen(contour, penWidth, color));
+        painter->drawPath(path);
+
+        if (not mirrorLine.isNull())
+        { // The full piece is drawn twice; the other sizes follow it.
+            painter->drawPath(VGObject::FlippingMatrix(mirrorLine).map(path));
+        }
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VLayoutPiece::GetPlaceLabels() const -> QVector<VLayoutPlaceLabel>
 {
     return d->m_placeLabels;
@@ -2418,14 +2462,7 @@ void VLayoutPiece::CreateGradedContoursItems(QGraphicsItem *parent) const
 
         // One item per size is what makes a stroke per size possible: a single path draws every one of its subpaths
         // with one pen, and every writer here renders items, never subpaths.
-        //
-        // The pen is measured in layout units, like every other line of a detail (`GetMainItem`, the grainline, the
-        // notches). A cosmetic pen would be measured in device pixels: it never scales with the sheet, so on a
-        // fitted A0 preview it is a third of a pixel wide and the extra size is invisible although it is drawn.
-        QPen pen(Qt::black);
-        pen.setStyle(contour.penStyle);
-        pen.setWidthF(width);
-        pathItem->setPen(pen);
+        pathItem->setPen(GradedContourPen(contour, width));
 
         rows.append({contour.size, contour.penStyle});
     }

@@ -31,7 +31,9 @@
 #include "../vlayout/vlayoutpiece.h"
 
 #include "../vlayout/vlayoutpaper.h"
+#include "../vlayout/vrawlayout.h"
 
+#include <QBuffer>
 #include <QDataStream>
 #include <QGraphicsRectItem>
 #include <QImage>
@@ -643,4 +645,182 @@ void TST_VLayoutDetail::TwoSizesArePainted() const
     QVERIFY2(inkOutsideOwn > 100, qPrintable(QStringLiteral("ink outside the own size: %1").arg(inkOutsideOwn)));
 
     delete scene; // NOLINT(cppcoreguidelines-owning-memory)
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A manual layout reaches Puzzle as a file: the pieces are written by Valentina and read back by Puzzle. The extra
+// sizes travel that way only if the stream carries them, so the stream is where the manual layout starts.
+void TST_VLayoutDetail::GradedContoursSurviveTheRawLayout() const
+{
+    auto square = [](qreal left, qreal top, qreal right, qreal bottom) -> QVector<VLayoutPoint>
+    {
+        return {VLayoutPoint(left, top), VLayoutPoint(right, top), VLayoutPoint(right, bottom),
+                VLayoutPoint(left, bottom), VLayoutPoint(left, top)};
+    };
+
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = true;
+    parts.contour = square(0, 0, 100, 100);
+    parts.allowance = square(-5, -5, 105, 105);
+    parts.ownSize = QStringLiteral("1");
+
+    VLayoutGradedContour bigger;
+    bigger.size = QStringLiteral("2");
+    bigger.penStyle = Qt::DashLine;
+    bigger.contour = square(30, 30, 170, 170);
+    bigger.allowance = square(25, 25, 175, 175);
+
+    VLayoutGradedContour largest;
+    largest.size = QStringLiteral("3");
+    largest.penStyle = Qt::DotLine;
+    largest.contour = square(40, 40, 180, 180);
+
+    parts.gradedContours = {bigger, largest};
+
+    VRawLayoutData written;
+    written.pieces = QVector<VLayoutPiece>{VLayoutPiece::CreateFromParts(parts)};
+
+    QBuffer buffer;
+    QVERIFY(buffer.open(QIODevice::ReadWrite));
+
+    VRawLayout writer;
+    QVERIFY2(writer.WriteFile(&buffer, written), qPrintable(writer.ErrorString()));
+
+    QVERIFY(buffer.seek(0));
+
+    VRawLayoutData read;
+    VRawLayout reader;
+    QVERIFY2(reader.ReadFile(&buffer, read), qPrintable(reader.ErrorString()));
+
+    QCOMPARE(read.pieces.size(), 1);
+    const VLayoutPiece &piece = read.pieces.constFirst();
+
+    QCOMPARE(piece.GetGradedOwnSize(), QStringLiteral("1"));
+
+    const QVector<VLayoutGradedContour> contours = piece.GetGradedContours();
+    QCOMPARE(contours.size(), 2);
+
+    QCOMPARE(contours.at(0).size, QStringLiteral("2"));
+    QCOMPARE(contours.at(0).penStyle, Qt::DashLine);
+    QCOMPARE(contours.at(0).contour.size(), 5);
+    QCOMPARE(contours.at(0).allowance.size(), 5);
+
+    QCOMPARE(contours.at(1).size, QStringLiteral("3"));
+    QCOMPARE(contours.at(1).penStyle, Qt::DotLine);
+    QCOMPARE(contours.at(1).contour.size(), 5);
+    QVERIFY(contours.at(1).allowance.isEmpty());
+
+    // Two sizes are two subpaths of one path, plus the allowance of the first size.
+    QCOMPARE(piece.GradedContoursPath(true).elementCount(), piece.GradedContoursPath(false).elementCount());
+    QVERIFY(piece.GradedContoursPath(true).boundingRect().right() >= 180);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// Puzzle does not use the sheet's QGraphicsItems: it paints the piece itself. This is that painter, on a raster, at
+// one layout unit to one pixel: the piece's own edge stays untouched, the extra size is a dashed line outside it.
+void TST_VLayoutDetail::GradedContoursArePaintedByThePiece() const
+{
+    auto square = [](qreal left, qreal top, qreal right, qreal bottom) -> QVector<VLayoutPoint>
+    {
+        return {VLayoutPoint(left, top), VLayoutPoint(right, top), VLayoutPoint(right, bottom),
+                VLayoutPoint(left, bottom), VLayoutPoint(left, top)};
+    };
+
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = false;
+    parts.contour = square(0, 0, 100, 100);
+    parts.ownSize = QStringLiteral("1");
+
+    VLayoutGradedContour bigger;
+    bigger.size = QStringLiteral("2");
+    bigger.penStyle = Qt::DashLine;
+    bigger.contour = square(130, 130, 190, 190); // clear of the own edge's column
+    parts.gradedContours = {bigger};
+
+    auto render = [](const VLayoutPiece &piece) -> QImage
+    {
+        QImage image(QSize(200, 200), QImage::Format_ARGB32);
+        image.fill(Qt::white);
+
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(QPen(Qt::black, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        piece.PaintGradedContours(&painter, 1.5, Qt::black);
+        painter.end();
+
+        return image;
+    };
+
+    auto dark = [](const QImage &image, int x, int y) -> bool
+    {
+        if (x < 0 || y < 0 || x >= image.width() || y >= image.height())
+        {
+            return false;
+        }
+        return image.pixelColor(x, y).lightness() < 245;
+    };
+
+    auto columnRuns = [&dark](const QImage &image, int cx, int from, int to) -> int
+    {
+        int runs = 0;
+        bool inside = false;
+        for (int y = from; y <= to; ++y)
+        {
+            const bool hit = dark(image, cx - 1, y) || dark(image, cx, y) || dark(image, cx + 1, y);
+            if (hit && not inside)
+            {
+                ++runs;
+            }
+            inside = hit;
+        }
+        return runs;
+    };
+
+    const QImage painted = render(VLayoutPiece::CreateFromParts(parts));
+
+    int ink = 0;
+    for (int x = 105; x < 195; ++x)
+    {
+        for (int y = 105; y < 195; ++y)
+        {
+            if (dark(painted, x, y))
+            {
+                ++ink;
+            }
+        }
+    }
+
+    const int ownEdgeRuns = columnRuns(painted, 100, 2, 98);
+    const int gradedEdgeRuns = columnRuns(painted, 190, 132, 188);
+
+    qDebug().noquote() << "piece paint: own edge runs" << ownEdgeRuns << "| graded edge runs" << gradedEdgeRuns
+                       << "| ink outside the own size" << ink;
+
+    QVERIFY2(ink > 100, qPrintable(QStringLiteral("ink outside the own size: %1").arg(ink)));
+    QVERIFY2(gradedEdgeRuns >= 5, qPrintable(QStringLiteral("graded edge runs: %1").arg(gradedEdgeRuns)));
+    QCOMPARE(ownEdgeRuns, 0); // Only the other sizes are painted here; the own one is the piece's cutting line.
+
+    // A piece that carries no other size paints nothing at all: the inks above are the extra sizes, not the piece.
+    parts.gradedContours.clear();
+    const QImage empty = render(VLayoutPiece::CreateFromParts(parts));
+    int emptyInk = 0;
+    for (int x = 0; x < empty.width(); ++x)
+    {
+        for (int y = 0; y < empty.height(); ++y)
+        {
+            if (dark(empty, x, y))
+            {
+                ++emptyInk;
+            }
+        }
+    }
+    QCOMPARE(emptyInk, 0);
 }

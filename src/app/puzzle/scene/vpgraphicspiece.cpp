@@ -198,6 +198,7 @@ auto VPGraphicsPiece::boundingRect() const -> QRectF
     shape.addPath(m_foldLineMarkPath);
     shape.addPath(m_foldLineLabelPath);
     shape.addPath(m_mirrorLinePath);
+    shape.addPath(m_gradedContoursPath);
 
     VPSettings  const*settings = VPApplication::VApp()->PuzzleSettings();
     const qreal halfPenWidth = settings->GetLayoutLineWidth() / 2.;
@@ -638,6 +639,7 @@ void VPGraphicsPiece::PaintPiece(QPainter *painter)
     m_foldLineMarkPath = QPainterPath();
     m_foldLineLabelPath = QPainterPath();
     m_mirrorLinePath = QPainterPath();
+    m_gradedContoursPath = QPainterPath();
 
     VPPiecePtr const piece = m_piece.toStrongRef();
     if (piece.isNull())
@@ -656,6 +658,9 @@ void VPGraphicsPiece::PaintPiece(QPainter *painter)
 
     // initialises the passmarks
     PaintPassmarks(painter, piece);
+
+    // the other sizes of this piece, as extra lines of the same piece
+    PaintGradedContours(painter, piece);
 
     // initialises the place labels (buttons etc)
     PaintPlaceLabels(painter, piece);
@@ -820,6 +825,38 @@ void VPGraphicsPiece::PaintPassmarks(QPainter *painter, const VPPiecePtr &piece)
         QPainterStateGuard const guard(painter);
         painter->setBrush(NoBrush());
         painter->drawPath(m_passmarks);
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPGraphicsPiece::PaintGradedContours(QPainter *painter, const VPPiecePtr &piece)
+{
+    if (piece->GetGradedContours().isEmpty())
+    {
+        return;
+    }
+
+    // Every other size of this piece, drawn as lines of the same piece: one piece stays one piece on the sheet,
+    // however many sizes it carries.
+    //
+    // Corrected mirror line, so a size drawn on a full piece follows the seam allowance into the mirrored half, like
+    // the passmarks and the grainline do.
+    QLineF mirrorLine;
+    if (VPLayoutPtr const layout = piece->Layout(); not layout.isNull() && piece->IsShowFullPiece())
+    {
+        mirrorLine = piece->GetMappedCorrectedMirrorLine(layout->LayoutSettings().IsBoundaryTogetherWithNotches());
+    }
+
+    m_gradedContoursPath = piece->GradedContoursPath(true);
+    if (not mirrorLine.isNull())
+    {
+        m_gradedContoursPath.addPath(VGObject::FlippingMatrix(mirrorLine).map(m_gradedContoursPath));
+    }
+
+    if (painter != nullptr)
+    {
+        VPSettings const *settings = VPApplication::VApp()->PuzzleSettings();
+        piece->PaintGradedContours(painter, settings->GetLayoutLineWidth(), PieceColor(), mirrorLine);
     }
 }
 

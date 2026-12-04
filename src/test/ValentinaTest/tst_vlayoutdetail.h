@@ -44,6 +44,8 @@ private slots:
     void OneDetailCarriesEverySize() const;
     void GradedContoursReachTheScene() const;
     void TwoSizesArePainted() const;
+    void GradedContoursSurviveTheRawLayout() const;
+    void GradedContoursArePaintedByThePiece() const;
 
 private:
     void Case1() const;

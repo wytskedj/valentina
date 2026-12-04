@@ -101,6 +101,8 @@ private:
     QPainterPath m_passmarks{};
     QPainterPath m_placeLabels{};
     QPainterPath m_mirrorLinePath{};
+    // The extra sizes of this piece, mapped, for the bounding rect: each is painted with its own pen.
+    QPainterPath m_gradedContoursPath{};
 
     QPointF m_moveStartPoint{};
     QPointF m_rotationStartPoint{};
@@ -138,6 +140,7 @@ private:
     void PaintCuttingLine(QPainter *painter, const VPPiecePtr &piece);
     void PaintInternalPaths(QPainter *painter, const VPPiecePtr &piece);
     void PaintPassmarks(QPainter *painter, const VPPiecePtr &piece);
+    void PaintGradedContours(QPainter *painter, const VPPiecePtr &piece);
     void PaintPlaceLabels(QPainter *painter, const VPPiecePtr &piece);
     void PaintStickyPath(QPainter *painter);
     void PaintMirrorLine(QPainter *painter, const VPPiecePtr &piece);

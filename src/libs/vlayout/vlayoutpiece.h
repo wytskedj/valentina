@@ -30,8 +30,10 @@
 #define VLAYOUTDETAIL_H
 
 #include <QCoreApplication>
+#include <QColor>
 #include <QDate>
 #include <QLineF>
+#include <QPen>
 #include <QPointF>
 #include <QRectF>
 #include <QSharedDataPointer>
@@ -53,6 +55,7 @@ class VLayoutPieceData;
 class VLayoutPiecePath;
 class QGraphicsItem;
 class QGraphicsPathItem;
+class QPainter;
 class VTextManager;
 class VPiece;
 class VPieceLabelData;
@@ -179,6 +182,24 @@ public:
     auto GetGradedContours() const -> QVector<VLayoutGradedContour>;
     auto GetGradedOwnSize() const -> QString;
     void SetGradedContours(const QVector<VLayoutGradedContour> &contours, const QString &ownSize);
+
+    auto GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath;
+    auto GradedContoursPath(bool mapped) const -> QPainterPath;
+
+    /**
+     * @brief GradedContourPen the stroke one graded size is drawn with: its own style, a width in layout units and
+     * never a cosmetic pen. That is what tells the sizes apart on the sheet and in Puzzle's manual layout both.
+     */
+    static auto GradedContourPen(const VLayoutGradedContour &contour, qreal penWidth,
+                                 const QColor &color = QColor(Qt::black)) -> QPen;
+
+    /**
+     * @brief PaintGradedContours draws every other size of this piece as extra lines of the same piece, each with
+     * its own dash. The paths are mapped, so the caller paints in the piece's own coordinate system. A null mirror
+     * line draws nothing extra; a mirror line that is not null draws every size twice, as the full piece is drawn.
+     */
+    void PaintGradedContours(QPainter *painter, qreal penWidth, const QColor &color = QColor(Qt::black),
+                             const QLineF &mirrorLine = QLineF()) const;
 
     auto GetPlaceLabels() const -> QVector<VLayoutPlaceLabel>;
     void SetPlaceLabels(const QVector<VLayoutPlaceLabel> &labels);
@@ -345,9 +366,6 @@ private:
     void CreateGrainlineItem(QGraphicsItem *parent) const;
     void CreateFoldLineItem(QGraphicsItem *parent, bool textAsPaths) const;
     void CreateGradedContoursItems(QGraphicsItem *parent) const;
-
-    auto GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath;
-    auto GradedContoursPath(bool mapped) const -> QPainterPath;
 
     template <class T> auto Map(QVector<T> points) const -> QVector<T>;
     auto Map(const GrainlineShape &shape) const -> GrainlineShape;
