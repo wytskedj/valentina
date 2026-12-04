@@ -42,13 +42,14 @@
 auto VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle;
 
 /**
- * @brief The VGradedSizesOverlay class draws every selected size of a piece in the pattern's own coordinate
- * space, each size moved so its anchor point lands on the anchor of the pattern's own size. The pattern's own
- * size is solid and thicker, the other sizes cycle through the dashed styles.
+ * @brief The VGradedSizesOverlay class draws the other sizes of a piece as extra lines of that piece, in the
+ * pattern's own coordinate space, each size moved so its anchor point lands on the anchor of the pattern's own
+ * size. Every such size cycles through the dashed styles; the pattern's own size is not drawn here at all,
+ * because the piece itself already draws it in its own colours.
  *
- * It is one item on purpose: hit-testing it selects the whole stack, and dragging it moves every line of every
- * size at once. It lives as a child of the piece it was made for, so it follows the piece instead of sitting
- * loose in the scene. A QGraphicsObject, not a bare QGraphicsItem, so the window can hold it through a
+ * It is a child of the piece's item and takes no mouse events: a click selects the piece and a drag moves the
+ * piece with every graded line, as one drawing. Nothing can drag the stack on its own, because the stack is not
+ * an object of its own. A QGraphicsObject, not a bare QGraphicsItem, so the window can hold it through a
  * QPointer that goes null when the piece is rebuilt.
  */
 class VGradedSizesOverlay final : public QGraphicsObject
@@ -75,12 +76,18 @@ private:
     {
         QVector<QPolygonF> seam{};
         QVector<QPolygonF> allowance{};
+        // What makes a piece complete on the drawing, exactly as the helper computed it for this size.
+        QVector<QLineF> passmarkLines{};
+        QLineF grainline{};
+        bool hasGrainline{false};
+        QVector<QPolygonF> grainlineArrows{};
+        QLineF foldline{};
+        bool hasFoldline{false};
     };
 
     struct PlacedSize
     {
         QString size{};
-        bool current{false};
         QVector<PlacedPiece> pieces{};
     };
 
@@ -88,7 +95,7 @@ private:
     QRectF m_boundingRect{};
     bool m_showAllowance{false};
 
-    auto GradedPen(qsizetype index, bool current) const -> QPen;
+    auto GradedPen(qsizetype index) const -> QPen;
 };
 
 /**

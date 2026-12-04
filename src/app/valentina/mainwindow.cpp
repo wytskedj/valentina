@@ -2811,10 +2811,8 @@ void MainWindow::GradePiece(quint32 pieceId)
         doc->SetPieceGradedSeamAllowance(pieceId, seamAllowance);
 
         RemoveGradedOverlay(pieceId);
-        if (VGradedSizesOverlay *overlay = GradedOverlay(geometry, seamAllowance, pieceId))
-        {
-            overlay->setSelected(true);
-        }
+        // The stack is not a selection of its own: it is extra lines of the piece, and the piece draws them.
+        GradedOverlay(geometry, seamAllowance, pieceId);
 
         m_statusLabel->setText(tr("%1 sizes stacked on piece '%2'.").arg(geometry.size()).arg(piece.GetName()));
     }

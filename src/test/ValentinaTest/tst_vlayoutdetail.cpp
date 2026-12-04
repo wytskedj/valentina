@@ -239,3 +239,41 @@ void TST_VLayoutDetail::CreateFromParts() const
     QCOMPARE(piece.GetGrainlineMainLine(), QLineF(50, 10, 50, 190));
     QCOMPARE(piece.GetFoldLineType(), FoldLineType::TwoArrows);
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+// A graded size arrives as a contour plus the marks the helper wrote for it. The layout has to draw those marks with
+// the contour, not drop them: the piece path carries the sew line, the allowance and the mark's own line as subpaths,
+// so whoever renders that path renders the notch with it.
+void TST_VLayoutDetail::PassmarksReachTheLayoutContour() const
+{
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail 2");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("2");
+    parts.seamAllowance = true;
+    parts.contour = {VLayoutPoint(0, 0), VLayoutPoint(100, 0), VLayoutPoint(100, 200), VLayoutPoint(0, 200)};
+    parts.allowance = {VLayoutPoint(-10, -10), VLayoutPoint(110, -10), VLayoutPoint(110, 210), VLayoutPoint(-10, 210)};
+
+    VLayoutPassmark passmark;
+    passmark.lines = {QLineF(0, 100, 20, 100)};
+    passmark.type = PassmarkLineType::OneLine;
+    passmark.baseLine = passmark.lines.constFirst();
+    parts.passmarks = {passmark};
+
+    const VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+    QCOMPARE(piece.GetMappedPassmarks().size(), 1);
+    QCOMPARE(piece.GetMappedPassmarks().constFirst().lines.size(), 1);
+
+    // The sew line, the seam allowance and the mark's own line: the mark is a subpath of the piece, so a drawing that
+    // renders this path renders the notch with it.
+    const QVector<QPolygonF> subpaths = piece.MappedContourPath(false, false).toSubpathPolygons();
+    QCOMPARE(subpaths.size(), 3);
+
+    // A piece without seam allowance loses its marks in the layout: VLayoutPiece::SetPassmarks keeps them only when
+    // IsSeamAllowance() is true. That is how the layout treats every piece, the pattern's own size included.
+    VLayoutPieceParts bare = parts;
+    bare.seamAllowance = false;
+    QCOMPARE(VLayoutPiece::CreateFromParts(bare).GetPassmarks().size(), 0);
+}

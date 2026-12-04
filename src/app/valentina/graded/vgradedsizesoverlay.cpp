@@ -52,6 +52,12 @@ const int legendSwatchLeft = 4;
 const int legendSwatchWidth = 44;
 const int legendTextGap = 8;
 const int legendWidth = 220;
+
+//---------------------------------------------------------------------------------------------------------------------
+auto LineRect(const QLineF &line) -> QRectF
+{
+    return QRectF(line.p1(), line.p2()).normalized();
+}
 } // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -78,18 +84,19 @@ VGradedSizesOverlay::VGradedSizesOverlay(QGraphicsItem *parent)
   : QGraphicsObject(parent)
 {
     setZValue(overlayZValue);
-    // One item: a click anywhere on a line selects the whole stack, and a drag carries every size along.
-    setAcceptedMouseButtons(Qt::LeftButton);
-    setFlag(QGraphicsItem::ItemIsSelectable, true);
-    setFlag(QGraphicsItem::ItemIsMovable, true);
+    // Extra lines of the piece, not a layer of their own: no event reaches this item, so a click selects the
+    // piece behind it and a drag moves the piece and every graded line together. Nothing drags the stack alone.
+    setAcceptedMouseButtons(Qt::NoButton);
+    setFlag(QGraphicsItem::ItemIsSelectable, false);
+    setFlag(QGraphicsItem::ItemIsMovable, false);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizesOverlay::GradedPen(qsizetype index, bool current) const -> QPen
+auto VGradedSizesOverlay::GradedPen(qsizetype index) const -> QPen
 {
     QPen pen;
-    pen.setStyle(current ? Qt::SolidLine : VGradedSizePenStyle(index));
-    pen.setWidth(current ? currentSizePenWidth : otherSizePenWidth);
+    pen.setStyle(VGradedSizePenStyle(index));
+    pen.setWidth(otherSizePenWidth);
     pen.setCosmetic(true);
     return pen;
 }
@@ -138,9 +145,13 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
     m_sizes.reserve(geometry.size());
     for (const VGradedSizeGeometry &size : geometry)
     {
+        if (size.size == currentSize)
+        { // The piece draws its own size in its own colours; the stack only adds the other sizes.
+            continue;
+        }
+
         PlacedSize placed;
         placed.size = size.size;
-        placed.current = size.size == currentSize;
 
         placed.pieces.reserve(size.pieces.size());
         for (auto it = size.pieces.constBegin(); it != size.pieces.constEnd(); ++it)
@@ -167,6 +178,32 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
                     placedPiece.allowance.append(polygon.translated(shift));
                 }
             }
+
+            // The marks travel with the lines they belong to, one set per size, exactly as the helper wrote them.
+            for (const VGradedPassmarkGeometry &passmark : pieceGeometry.passmarks)
+            {
+                for (const QLineF &line : passmark.lines)
+                {
+                    placedPiece.passmarkLines.append(line.translated(shift));
+                }
+            }
+
+            if (pieceGeometry.grainline.enabled && not pieceGeometry.grainline.mainLine.isNull())
+            {
+                placedPiece.hasGrainline = true;
+                placedPiece.grainline = pieceGeometry.grainline.mainLine.translated(shift);
+                for (const QPolygonF &arrow : pieceGeometry.grainline.arrows)
+                {
+                    placedPiece.grainlineArrows.append(arrow.translated(shift));
+                }
+            }
+
+            if (not pieceGeometry.foldline.line.isNull())
+            {
+                placedPiece.hasFoldline = true;
+                placedPiece.foldline = pieceGeometry.foldline.line.translated(shift);
+            }
+
             placed.pieces.append(placedPiece);
         }
 
@@ -184,6 +221,22 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
             for (const QPolygonF &polygon : piece.allowance)
             {
                 m_boundingRect = m_boundingRect.united(polygon.boundingRect());
+            }
+            for (const QLineF &line : piece.passmarkLines)
+            {
+                m_boundingRect = m_boundingRect.united(LineRect(line));
+            }
+            if (piece.hasGrainline)
+            {
+                m_boundingRect = m_boundingRect.united(LineRect(piece.grainline));
+                for (const QPolygonF &arrow : piece.grainlineArrows)
+                {
+                    m_boundingRect = m_boundingRect.united(arrow.boundingRect());
+                }
+            }
+            if (piece.hasFoldline)
+            {
+                m_boundingRect = m_boundingRect.united(LineRect(piece.foldline));
             }
         }
     }
@@ -212,9 +265,9 @@ void VGradedSizesOverlay::paint(QPainter *painter, const QStyleOptionGraphicsIte
 
     auto DrawSize = [this, painter](const PlacedSize &size, qsizetype styleIndex)
     {
-        const QPen pen = GradedPen(styleIndex, size.current);
-        QPen allowancePen = pen;
-        allowancePen.setWidth(allowancePenWidth);
+        const QPen pen = GradedPen(styleIndex);
+        QPen thinPen = pen;
+        thinPen.setWidth(allowancePenWidth);
 
         for (const PlacedPiece &piece : size.pieces)
         {
@@ -230,26 +283,41 @@ void VGradedSizesOverlay::paint(QPainter *painter, const QStyleOptionGraphicsIte
             {
                 QPainterPath path;
                 path.addPolygon(polygon);
-                painter->setPen(allowancePen);
+                painter->setPen(thinPen);
                 painter->drawPath(path);
+            }
+
+            // The marks a size carries, in that size's own dash style: never recomputed here, never borrowed
+            // from the pattern's own size.
+            painter->setPen(thinPen);
+            for (const QLineF &line : piece.passmarkLines)
+            {
+                painter->drawLine(line);
+            }
+
+            if (piece.hasGrainline)
+            {
+                painter->drawLine(piece.grainline);
+                for (const QPolygonF &arrow : piece.grainlineArrows)
+                {
+                    painter->drawPolygon(arrow);
+                }
+            }
+
+            if (piece.hasFoldline)
+            {
+                painter->setPen(thinPen);
+                painter->drawLine(piece.foldline);
             }
         }
     };
 
-    // Every size but the pattern's own first, so the pattern's own size sits on top of the stack.
+    // Only the sizes that are not the pattern's own: the piece draws its own outlines, marks and colours, and a
+    // solid line over them would hide exactly what the person is checking the stack against. Their index stays the
+    // one the legend uses, so a size keeps its stroke style in both places.
     for (qsizetype i = 0; i < m_sizes.size(); ++i)
     {
-        if (not m_sizes.at(i).current)
-        {
-            DrawSize(m_sizes.at(i), i);
-        }
-    }
-    for (qsizetype i = 0; i < m_sizes.size(); ++i)
-    {
-        if (m_sizes.at(i).current)
-        {
-            DrawSize(m_sizes.at(i), i);
-        }
+        DrawSize(m_sizes.at(i), i);
     }
 }
 
