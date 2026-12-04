@@ -58,6 +58,7 @@
 #include "../vmisc/svgfont/vsvgfontdatabase.h"
 #include "../vmisc/svgfont/vsvgfontengine.h"
 #include "../vmisc/testpath.h"
+#include "vlayoutgradedlegend.h"
 #include "../vmisc/vabstractvalapplication.h"
 #include "../vpatterndb/calculator.h"
 #include "../vpatterndb/floatItemData/vgrainlinedata.h"
@@ -554,6 +555,34 @@ void InitFoldLine(VLayoutPiece &det, const VPiece &piece, const VContainer *patt
 } // namespace
 
 // Friend functions
+//---------------------------------------------------------------------------------------------------------------------
+auto operator<<(QDataStream &dataStream, const VLayoutGradedContour &contour) -> QDataStream &
+{
+    dataStream << contour.size;
+    dataStream << contour.contour;
+    dataStream << contour.allowance;
+    dataStream << contour.passmarks;
+    dataStream << contour.grainline;
+    dataStream << contour.foldline;
+    dataStream << static_cast<qint32>(contour.penStyle);
+    return dataStream;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto operator>>(QDataStream &dataStream, VLayoutGradedContour &contour) -> QDataStream &
+{
+    qint32 penStyle = static_cast<qint32>(Qt::DashLine);
+    dataStream >> contour.size;
+    dataStream >> contour.contour;
+    dataStream >> contour.allowance;
+    dataStream >> contour.passmarks;
+    dataStream >> contour.grainline;
+    dataStream >> contour.foldline;
+    dataStream >> penStyle;
+    contour.penStyle = static_cast<Qt::PenStyle>(penStyle);
+    return dataStream;
+}
+
 //---------------------------------------------------------------------------------------------------------------------
 auto operator<<(QDataStream &dataStream, const VLayoutPoint &p) -> QDataStream &
 {
@@ -1520,7 +1549,14 @@ auto VLayoutPiece::MappedDetailBoundingRect() const -> QRectF
 {
     QVector<QPointF> points;
     CastTo(GetMappedExternalContourPoints(), points);
-    return BoundingRect(points);
+    QRectF rect = BoundingRect(points);
+
+    if (not d->m_gradedContours.isEmpty())
+    { // The rows of a legend and the other sizes of the piece are part of the room it asks for on the sheet.
+        rect = rect.united(d->m_matrix.map(GradedContoursPath(false)).boundingRect());
+    }
+
+    return rect;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -1528,7 +1564,14 @@ auto VLayoutPiece::DetailBoundingRect() const -> QRectF
 {
     QVector<QPointF> points;
     CastTo(GetExternalContourPoints(), points);
-    return BoundingRect(points);
+    QRectF rect = BoundingRect(points);
+
+    if (not d->m_gradedContours.isEmpty())
+    {
+        rect = rect.united(GradedContoursPath(false).boundingRect());
+    }
+
+    return rect;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -1614,6 +1657,16 @@ void VLayoutPiece::SetLayoutAllowancePoints(bool togetherWithNotches)
     {
         d->m_layoutAllowance.clear();
     }
+
+    if (not d->m_gradedContours.isEmpty())
+    { // A detail carries every size it has, so the room it asks for is the room all of them need. The drawn contour
+      // stays the piece's own size; only the allowance the nesting engine packs is widened.
+        const QPainterPath graded = GradedContoursPath(true);
+        for (const QPolygonF &polygon : graded.toSubpathPolygons())
+        {
+            d->m_layoutAllowance += polygon;
+        }
+    }
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -1648,6 +1701,79 @@ void VLayoutPiece::SetPassmarks(const QVector<VLayoutPassmark> &passmarks)
     {
         d->m_passmarks = passmarks;
     }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VLayoutPiece::GetGradedContours() const -> QVector<VLayoutGradedContour>
+{
+    return d->m_gradedContours;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VLayoutPiece::GetGradedOwnSize() const -> QString
+{
+    return d->m_gradedOwnSize;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VLayoutPiece::SetGradedContours(const QVector<VLayoutGradedContour> &contours, const QString &ownSize)
+{
+    d->m_gradedContours = contours;
+    d->m_gradedOwnSize = ownSize;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VLayoutPiece::GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath
+{
+    QPainterPath path;
+
+    if (not contour.contour.isEmpty())
+    {
+        QVector<QPointF> points;
+        CastTo(contour.contour, points);
+        path = VGObject::PainterPath(points);
+    }
+
+    if (not contour.allowance.isEmpty())
+    {
+        QVector<QPointF> points;
+        CastTo(contour.allowance, points);
+        path.addPath(VGObject::PainterPath(points));
+    }
+
+    for (const VLayoutPassmark &passmark : contour.passmarks)
+    {
+        for (const QLineF &line : passmark.lines)
+        {
+            path.moveTo(line.p1());
+            path.lineTo(line.p2());
+        }
+    }
+
+    if (not contour.grainline.isNull())
+    {
+        path.moveTo(contour.grainline.p1());
+        path.lineTo(contour.grainline.p2());
+    }
+
+    if (not contour.foldline.isNull())
+    {
+        path.moveTo(contour.foldline.p1());
+        path.lineTo(contour.foldline.p2());
+    }
+
+    return mapped ? d->m_matrix.map(path) : path;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VLayoutPiece::GradedContoursPath(bool mapped) const -> QPainterPath
+{
+    QPainterPath path;
+    for (const VLayoutGradedContour &contour : d->m_gradedContours)
+    {
+        path.addPath(GradedContourPath(contour, mapped));
+    }
+    return path;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -1871,6 +1997,7 @@ auto VLayoutPiece::GetItem(bool textAsPaths, bool togetherWithNotches, bool show
     CreateLabelStrings(item, d->m_patternInfo, d->m_tmPattern, textAsPaths);
     CreateGrainlineItem(item);
     CreateFoldLineItem(item, textAsPaths);
+    CreateGradedContoursItems(item);
 
     if (IsShowFullPiece())
     {
@@ -2268,6 +2395,46 @@ void VLayoutPiece::CreateGrainlineItem(QGraphicsItem *parent) const
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+void VLayoutPiece::CreateGradedContoursItems(QGraphicsItem *parent) const
+{
+    if (d->m_gradedContours.isEmpty())
+    {
+        return;
+    }
+
+    const qreal width = VAbstractApplication::VApp()->Settings()->WidthHairLine();
+
+    QVector<VLayoutGradedLegend::Row> rows;
+    rows.reserve(d->m_gradedContours.size() + 1);
+    if (not d->m_gradedOwnSize.isEmpty())
+    { // The piece itself is the first row: it is the one contour the sheet draws solid.
+        rows.append({d->m_gradedOwnSize, Qt::SolidLine});
+    }
+
+    for (const VLayoutGradedContour &contour : d->m_gradedContours)
+    {
+        auto *pathItem = new QGraphicsPathItem(parent);
+        pathItem->setPath(GradedContourPath(contour, true));
+
+        // One item per size is what makes a stroke per size possible: a single path draws every one of its subpaths
+        // with one pen, and every writer here renders items, never subpaths.
+        QPen pen(Qt::black);
+        pen.setStyle(contour.penStyle);
+        pen.setWidthF(width);
+        pen.setCosmetic(true);
+        pathItem->setPen(pen);
+
+        rows.append({contour.size, contour.penStyle});
+    }
+
+    auto *legend = new VLayoutGradedLegend(rows, parent);
+    if (const auto *mainItem = qgraphicsitem_cast<QGraphicsPathItem *>(parent); mainItem != nullptr)
+    { // Under the outline it explains, so the rows never print away from the lines they belong to.
+        legend->setPos(mainItem->path().boundingRect().bottomLeft() + QPointF(0, ToPixel(6, Unit::Mm)));
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 void VLayoutPiece::CreateFoldLineItem(QGraphicsItem *parent, bool textAsPaths) const
 {
     SCASSERT(parent != nullptr)
@@ -2618,6 +2785,7 @@ auto VLayoutPiece::CreateFromParts(const VLayoutPieceParts &parts) -> VLayoutPie
     }
 
     det.SetFoldLineType(parts.foldLineType);
+    det.SetGradedContours(parts.gradedContours, parts.ownSize);
 
     return det;
 }

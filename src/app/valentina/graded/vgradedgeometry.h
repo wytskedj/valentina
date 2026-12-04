@@ -37,6 +37,7 @@
 #include <QPolygonF>
 #include <QString>
 #include <QVector>
+#include <QtCore/qnamespace.h>
 #include <QtGlobal>
 
 #include "../vpatterndb/floatItemData/floatitemdef.h"
@@ -114,6 +115,12 @@ struct VGradedSizeGeometry
 
 namespace VGradedGeometry
 {
+/**
+ * @brief VGradedSizePenStyle names the stroke style one size cycles through. The detail view and the sheet both
+get their style from here, so the drawing, its legend and the printed sheet cannot drift apart.
+ */
+auto VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle;
+
 
 auto PathPolygons(const QPainterPath &path) -> QVector<QPolygonF>;
 

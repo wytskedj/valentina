@@ -27,8 +27,11 @@
  *************************************************************************/
 
 #include "tst_vlayoutdetail.h"
+#include "../vlayout/vlayoutgradedlegend.h"
 #include "../vlayout/vlayoutpiece.h"
 
+#include <QGraphicsPathItem>
+#include <QPen>
 #include <QtDebug>
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -276,4 +279,73 @@ void TST_VLayoutDetail::PassmarksReachTheLayoutContour() const
     VLayoutPieceParts bare = parts;
     bare.seamAllowance = false;
     QCOMPARE(VLayoutPiece::CreateFromParts(bare).GetPassmarks().size(), 0);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A pattern piece carrying several sizes stays one detail on the sheet: its own size is the contour, and every other
+// size is an extra contour of that same detail with its own stroke. One detail per size would print four pieces where
+// the pattern has two, which is what the maintainer saw in the layout.
+void TST_VLayoutDetail::OneDetailCarriesEverySize() const
+{
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("2");
+    parts.seamAllowance = true;
+    parts.contour = {VLayoutPoint(0, 0), VLayoutPoint(100, 0), VLayoutPoint(100, 200), VLayoutPoint(0, 200)};
+    parts.allowance = {VLayoutPoint(-10, -10), VLayoutPoint(110, -10), VLayoutPoint(110, 210), VLayoutPoint(-10, 210)};
+    parts.ownSize = QStringLiteral("2");
+
+    VLayoutGradedContour neighbor;
+    neighbor.size = QStringLiteral("1");
+    neighbor.penStyle = Qt::DashLine;
+    neighbor.contour = {VLayoutPoint(0, 0), VLayoutPoint(90, 0), VLayoutPoint(90, 190), VLayoutPoint(0, 190)};
+    neighbor.grainline = QLineF(45, 10, 45, 180);
+
+    VLayoutGradedContour bigger;
+    bigger.size = QStringLiteral("3");
+    bigger.penStyle = Qt::DotLine;
+    bigger.contour = {VLayoutPoint(-20, -20), VLayoutPoint(300, -20), VLayoutPoint(300, 400), VLayoutPoint(-20, 400)};
+
+    parts.gradedContours = {neighbor, bigger};
+
+    const VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+    // One piece, not three, and it says which size its own contour is.
+    QCOMPARE(piece.GetId(), static_cast<vidtype>(9));
+    QCOMPARE(piece.GetGradedContours().size(), 2);
+    QCOMPARE(piece.GetGradedOwnSize(), QStringLiteral("2"));
+    QCOMPARE(piece.GetGradedContours().constFirst().size, QStringLiteral("1"));
+    QCOMPARE(piece.GetGradedContours().constLast().penStyle, Qt::DotLine);
+
+    // The biggest size is part of the room the detail asks for: nesting may not pack a neighbour on top of it.
+    QVERIFY2(piece.MappedDetailBoundingRect().right() >= 300,
+             qUtf8Printable(QStringLiteral("right = %1").arg(piece.MappedDetailBoundingRect().right())));
+
+    // The scene every writer renders gets one path item per size, each with its own pen, plus the legend: a stroke
+    // per size is possible because the sizes are items, where one painter path would force one pen on all of them.
+    QGraphicsItem *item = piece.GetItem(/*textAsPaths=*/false, /*togetherWithNotches=*/false,
+                                        /*showLayoutAllowance=*/false);
+
+    QVector<QGraphicsPathItem *> paths;
+    int legends = 0;
+    for (QGraphicsItem *child : item->childItems())
+    {
+        if (auto *path = qgraphicsitem_cast<QGraphicsPathItem *>(child); path != nullptr)
+        {
+            paths.append(path);
+        }
+        else if (dynamic_cast<VLayoutGradedLegend *>(child) != nullptr)
+        {
+            ++legends;
+        }
+    }
+
+    QCOMPARE(paths.size(), 2);
+    QCOMPARE(paths.constFirst()->pen().style(), Qt::DashLine);
+    QCOMPARE(paths.constLast()->pen().style(), Qt::DotLine);
+    QCOMPARE(legends, 1);
+
+    delete item; // NOLINT(cppcoreguidelines-owning-memory)
 }

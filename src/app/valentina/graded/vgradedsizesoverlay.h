@@ -32,14 +32,9 @@
 
 #include <QGraphicsObject>
 #include <QVector>
+#include <optional>
 
 #include "vgradedgeometry.h"
-
-/**
- * @brief VGradedSizePenStyle names the stroke style one stacked size cycles through, so the drawing and its
- * legend cannot drift apart.
- */
-auto VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle;
 
 /**
  * @brief The VGradedSizesOverlay class draws the other sizes of a piece as extra lines of that piece, in the
@@ -62,6 +57,13 @@ public:
 
     void SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize, bool showAllowance);
     void Clear();
+
+    /**
+     * @brief PlacedPenStyle the pen style this size is drawn with, or nothing when the size is not part of the
+     * stack. The style belongs to the size as the helper returned it, not to the order of what is drawn, so a
+     * legend and the drawing can never show different strokes for the same size.
+     */
+    auto PlacedPenStyle(const QString &size) const -> std::optional<Qt::PenStyle>;
 
     auto boundingRect() const -> QRectF override;
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
@@ -88,6 +90,7 @@ private:
     struct PlacedSize
     {
         QString size{};
+        qsizetype styleIndex{0};
         QVector<PlacedPiece> pieces{};
     };
 

@@ -72,6 +72,12 @@ public:
     /** @brief m_internalPaths list of internal paths. */
     QVector<VLayoutPiecePath> m_internalPaths{}; // NOLINT(misc-non-private-member-variables-in-classes)
 
+    /** @brief m_gradedContours the other sizes this piece carries, drawn as extra lines of the same detail. */
+    QVector<VLayoutGradedContour> m_gradedContours{}; // NOLINT(misc-non-private-member-variables-in-classes)
+
+    /** @brief m_gradedOwnSize name of the size the contour itself is, the first row of the detail's legend. */
+    QString m_gradedOwnSize{}; // NOLINT(misc-non-private-member-variables-in-classes)
+
     /** @brief matrix transformation matrix*/
     QTransform m_matrix{}; // NOLINT(misc-non-private-member-variables-in-classes)
 
@@ -124,7 +130,7 @@ private:
     Q_DISABLE_ASSIGN_MOVE(VLayoutPieceData) // NOLINT
 
     static constexpr quint32 streamHeader{0x80D7D009}; // CRC-32Q string "VLayoutPieceData"
-    static constexpr quint16 classVersion{7};
+    static constexpr quint16 classVersion{8};
 };
 
 QT_WARNING_POP
@@ -163,6 +169,9 @@ inline auto operator<<(QDataStream &dataStream, const VLayoutPieceData &piece) -
     dataStream << piece.m_foldLineCenter;
     dataStream << piece.m_foldLineOutlineFont;
     dataStream << piece.m_foldLineSvgFontFamily;
+
+    dataStream << piece.m_gradedContours;
+    dataStream << piece.m_gradedOwnSize;
 
     return dataStream;
 }
@@ -290,6 +299,12 @@ inline auto operator>>(QDataStream &dataStream, VLayoutPieceData &piece) -> QDat
         dataStream >> piece.m_foldLineCenter;
         dataStream >> piece.m_foldLineOutlineFont;
         dataStream >> piece.m_foldLineSvgFontFamily;
+    }
+
+    if (actualClassVersion >= 8)
+    {
+        dataStream >> piece.m_gradedContours;
+        dataStream >> piece.m_gradedOwnSize;
     }
 
     return dataStream;

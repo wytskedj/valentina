@@ -41,6 +41,7 @@ private slots:
     void RemoveDublicates() const;
     void CreateFromParts() const;
     void PassmarksReachTheLayoutContour() const;
+    void OneDetailCarriesEverySize() const;
 
 private:
     void Case1() const;

@@ -168,3 +168,28 @@ void TST_VGradedSizesOverlay::CurrentSizeAloneDrawsNothing()
     // The piece draws its own size in its own colours; a stack of that size alone has nothing of its own to add.
     QVERIFY(overlay.boundingRect().isNull());
 }
+//---------------------------------------------------------------------------------------------------------------------
+// The legend lists every size the helper evaluated, the pattern's own among them, so a size's dash comes from that
+// list and not from the order the stack happens to draw in. When the stack skipped the own size and counted its own
+// loop, every size after the first got the previous size's dash and the drawing stopped matching its legend.
+void TST_VGradedSizesOverlay::StylesFollowTheHelperOrder()
+{
+    VGradedSizesOverlay overlay;
+
+    // Three sizes in the helper's order, the pattern's own size in the middle.
+    const QVector<VGradedSizeGeometry> geometry = {Stack(QPointF(0, 0), QStringLiteral("1"), false),
+                                                   Stack(QPointF(20, 0), QStringLiteral("2"), false),
+                                                   Stack(QPointF(40, 0), QStringLiteral("3"), false)};
+    overlay.SetGeometry(geometry, QStringLiteral("2"), false);
+
+    // Index 0 of the legend's cycle is the solid line, so the first size drawn here is the solid one.
+    QCOMPARE(overlay.PlacedPenStyle(QStringLiteral("1")), std::optional<Qt::PenStyle>(Qt::SolidLine));
+    QCOMPARE(overlay.PlacedPenStyle(QStringLiteral("3")), std::optional<Qt::PenStyle>(Qt::DotLine));
+    // The own size is not drawn here, so it has no stroke of its own to report.
+    QCOMPARE(overlay.PlacedPenStyle(QStringLiteral("2")), std::optional<Qt::PenStyle>());
+
+    // The styles are the legend's own function, so the two cannot name a size differently.
+    QCOMPARE(overlay.PlacedPenStyle(QStringLiteral("1")), std::optional<Qt::PenStyle>(VGradedGeometry::VGradedSizePenStyle(0)));
+    QCOMPARE(overlay.PlacedPenStyle(QStringLiteral("3")), std::optional<Qt::PenStyle>(VGradedGeometry::VGradedSizePenStyle(2)));
+}
+

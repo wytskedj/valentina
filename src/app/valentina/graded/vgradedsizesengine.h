@@ -83,19 +83,23 @@ auto Evaluate(const QString &patternPath, const QStringList &companionFiles, con
     -> QVector<VGradedSizeGeometry>;
 
 /**
- * @brief LayoutPieces turns the geometry of every graded size into a layout detail, one per piece and
- * size, so the sheet and the exports carry the sizes next to the pattern's own detail. The paths are already
- * computed, so this reads no formula and no container: it may run on the GUI thread before the layout starts,
- * which is the only place those numbers may come from.
+ * @brief ApplyGradedContours hangs every other chosen size of a piece onto that piece's own layout detail, so one
+ * pattern piece stays one detail on the sheet however many sizes it carries, told apart by stroke style. The
+ * paths are already computed, so this reads no formula and no container: it may run on the GUI thread before the
+ * layout starts, which is the only place those numbers may come from.
  *
- * @p sources holds the pattern's own piece for every graded piece id, so the new detail keeps the seam
- * allowance width, the margins and the layout flags of the piece it came from. @p sizesByPiece names the
- * columns each piece asked to be laid out in; @p allowanceByPiece is the piece's own seam-allowance choice, so
- * a size laid out without one is a seam line and nothing else.
+ * @p pieces is the pattern's own details as the layout prepared them; a piece without an entry here is not on the
+ * sheet and is left alone. @p currentSize names the column the pattern itself is; it is the solid row of every
+ * legend and its own contour is the detail, so it is not repeated as a graded contour. @p ownAnchors holds the
+ * anchor point of a piece in the pattern's own size, @p sizesByPiece the columns that piece asked for, and
+ * @p allowanceByPiece its seam-allowance switch, so a size stacked without one is a seam line and nothing else.
+ * @p sizeOrder is the order the sizes were evaluated in; the stroke style comes from it, so the sheet and the
+ * detail view always use the same dash for the same size.
  */
-auto LayoutPieces(const QVector<VGradedSizeGeometry> &geometry, const QHash<quint32, VPiece> &sources,
-                  const QHash<quint32, QStringList> &sizesByPiece, const QHash<quint32, bool> &allowanceByPiece)
-    -> QVector<VLayoutPiece>;
+void ApplyGradedContours(QVector<VLayoutPiece> &pieces, const QVector<VGradedSizeGeometry> &geometry,
+                         const QHash<quint32, QPointF> &ownAnchors, const QHash<quint32, QStringList> &sizesByPiece,
+                         const QHash<quint32, bool> &allowanceByPiece, const QStringList &sizeOrder,
+                         const QString &currentSize);
 } // namespace VGradedSizes
 
 #endif // VGRADEDSIZESENGINE_H

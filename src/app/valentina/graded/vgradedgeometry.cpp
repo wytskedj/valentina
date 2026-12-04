@@ -156,6 +156,24 @@ auto PassmarkFromJson(const QJsonObject &object) -> VGradedPassmarkGeometry
 
 } // namespace
 
+auto VGradedGeometry::VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle
+{
+    switch (index % 5)
+    {
+        case 1:
+            return Qt::DashLine;
+        case 2:
+            return Qt::DotLine;
+        case 3:
+            return Qt::DashDotLine;
+        case 4:
+            return Qt::DashDotDotLine;
+        case 0:
+        default:
+            return Qt::SolidLine;
+    }
+}
+
 //---------------------------------------------------------------------------------------------------------------------
 /** @brief GrainlineArrowName names a grainline arrow style so the JSON stays readable without the enum. */
 auto VGradedGeometry::GrainlineArrowName(GrainlineArrowDirection arrow) -> QString

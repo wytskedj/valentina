@@ -60,26 +60,6 @@ auto LineRect(const QLineF &line) -> QRectF
 }
 } // namespace
 
-//---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizePenStyle(qsizetype index) -> Qt::PenStyle
-{
-    switch (index % 5)
-    {
-        case 1:
-            return Qt::DashLine;
-        case 2:
-            return Qt::DotLine;
-        case 3:
-            return Qt::DashDotLine;
-        case 4:
-            return Qt::DashDotDotLine;
-        case 0:
-        default:
-            return Qt::SolidLine;
-    }
-}
-
-//---------------------------------------------------------------------------------------------------------------------
 VGradedSizesOverlay::VGradedSizesOverlay(QGraphicsItem *parent)
   : QGraphicsObject(parent)
 {
@@ -92,10 +72,24 @@ VGradedSizesOverlay::VGradedSizesOverlay(QGraphicsItem *parent)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VGradedSizesOverlay::PlacedPenStyle(const QString &size) const -> std::optional<Qt::PenStyle>
+{
+    for (const PlacedSize &placed : m_sizes)
+    {
+        if (placed.size == size)
+        {
+            return VGradedGeometry::VGradedSizePenStyle(placed.styleIndex);
+        }
+    }
+
+    return std::nullopt;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VGradedSizesOverlay::GradedPen(qsizetype index) const -> QPen
 {
     QPen pen;
-    pen.setStyle(VGradedSizePenStyle(index));
+    pen.setStyle(VGradedGeometry::VGradedSizePenStyle(index));
     pen.setWidth(otherSizePenWidth);
     pen.setCosmetic(true);
     return pen;
@@ -143,8 +137,9 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
     }
 
     m_sizes.reserve(geometry.size());
-    for (const VGradedSizeGeometry &size : geometry)
+    for (qsizetype i = 0; i < geometry.size(); ++i)
     {
+        const VGradedSizeGeometry &size = geometry.at(i);
         if (size.size == currentSize)
         { // The piece draws its own size in its own colours; the stack only adds the other sizes.
             continue;
@@ -152,6 +147,10 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
 
         PlacedSize placed;
         placed.size = size.size;
+        // The legend numbers its rows over the whole helper output, own size included, so the drawing takes its
+        // style from there as well. Numbering over what is drawn would give every size after the own one the
+        // previous size's stroke, which is what the maintainer saw.
+        placed.styleIndex = i;
 
         placed.pieces.reserve(size.pieces.size());
         for (auto it = size.pieces.constBegin(); it != size.pieces.constEnd(); ++it)
@@ -315,9 +314,9 @@ void VGradedSizesOverlay::paint(QPainter *painter, const QStyleOptionGraphicsIte
     // Only the sizes that are not the pattern's own: the piece draws its own outlines, marks and colours, and a
     // solid line over them would hide exactly what the person is checking the stack against. Their index stays the
     // one the legend uses, so a size keeps its stroke style in both places.
-    for (qsizetype i = 0; i < m_sizes.size(); ++i)
+    for (const PlacedSize &size : std::as_const(m_sizes))
     {
-        DrawSize(m_sizes.at(i), i);
+        DrawSize(size, size.styleIndex);
     }
 }
 

@@ -406,13 +406,13 @@ private:
     void ReportGradedFailure(const QString &message);
 
     /**
-     * @brief GradedLayoutPieces evaluates every graded size in a helper process and turns the result into a
-     * layout detail per piece and size. It runs before the layout threads start, because the per-size geometry
-     * may only come from those helper processes.
+     * @brief ApplyGradedLayout evaluates every graded size in a helper process and hangs each of them onto the
+     * layout detail of its own piece, so one piece stays one detail however many sizes it carries. It runs before
+     * the layout threads start, because the per-size geometry may only come from those helper processes.
      */
-    auto GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>;
+    void ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error);
 
-    /** @brief LayoutDetails prepares the pattern's own details for the layout, plus every saved graded size. */
+    /** @brief LayoutDetails prepares the pattern's own details for the layout, with every saved graded size on it. */
     auto LayoutDetails(const QVector<DetailForLayout> &details) -> QVector<VLayoutPiece>;
 
     void InitDimensionControls();

@@ -59,6 +59,7 @@ class VPieceLabelData;
 class VAbstractPattern;
 class VPatternLabelData;
 class VLayoutPoint;
+class VLayoutGradedLegend;
 class VFoldLine;
 
 QT_WARNING_PUSH
@@ -71,6 +72,25 @@ QT_WARNING_DISABLE_GCC("-Wsuggest-final-methods")
  * computed with its own measurements. Nothing here is a formula, so nothing is evaluated while the layout
  * runs.
  */
+/**
+ * @brief The VLayoutGradedContour struct is one graded size of a piece as the sheet draws it: the lines of that
+ * size, in the piece's own coordinates, together with the stroke style that tells it apart from the others. A size
+ * is a stroke, not a detail, so a pattern piece stays one detail on the sheet however many sizes it carries.
+ */
+struct VLayoutGradedContour
+{
+    QString size{};
+    QVector<VLayoutPoint> contour{};
+    QVector<VLayoutPoint> allowance{};
+    QVector<VLayoutPassmark> passmarks{};
+    QLineF grainline{};
+    QLineF foldline{};
+    Qt::PenStyle penStyle{Qt::DashLine};
+};
+
+auto operator<<(QDataStream &dataStream, const VLayoutGradedContour &contour) -> QDataStream &;
+auto operator>>(QDataStream &dataStream, VLayoutGradedContour &contour) -> QDataStream &;
+
 struct VLayoutPieceParts
 {
     QString name{};
@@ -93,6 +113,9 @@ struct VLayoutPieceParts
     QVector<VLayoutPassmark> passmarks{};
     std::optional<VPieceGrainline> grainline{};
     FoldLineType foldLineType{FoldLineType::None};
+    // The other sizes this piece carries, the pattern's own size excluded: it is the contour above.
+    QString ownSize{};
+    QVector<VLayoutGradedContour> gradedContours{};
 };
 
 class VLayoutPiece : public VAbstractPiece
@@ -152,6 +175,10 @@ public:
     auto GetMappedPassmarks() const -> QVector<VLayoutPassmark>;
     auto GetPassmarks() const -> QVector<VLayoutPassmark>;
     void SetPassmarks(const QVector<VLayoutPassmark> &passmarks);
+
+    auto GetGradedContours() const -> QVector<VLayoutGradedContour>;
+    auto GetGradedOwnSize() const -> QString;
+    void SetGradedContours(const QVector<VLayoutGradedContour> &contours, const QString &ownSize);
 
     auto GetPlaceLabels() const -> QVector<VLayoutPlaceLabel>;
     void SetPlaceLabels(const QVector<VLayoutPlaceLabel> &labels);
@@ -317,6 +344,10 @@ private:
                             bool textAsPaths) const;
     void CreateGrainlineItem(QGraphicsItem *parent) const;
     void CreateFoldLineItem(QGraphicsItem *parent, bool textAsPaths) const;
+    void CreateGradedContoursItems(QGraphicsItem *parent) const;
+
+    auto GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath;
+    auto GradedContoursPath(bool mapped) const -> QPainterPath;
 
     template <class T> auto Map(QVector<T> points) const -> QVector<T>;
     auto Map(const GrainlineShape &shape) const -> GrainlineShape;

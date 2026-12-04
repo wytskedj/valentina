@@ -2859,7 +2859,8 @@ auto MainWindow::GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, boo
     {
         const bool current = geometry.at(i).size == doc->SizeChartColumn();
         VGradedSizesLegend::Entry entry;
-        entry.style = VGradedSizePenStyle(i);
+        // The piece draws its own size in its own solid line, so its row says solid, whatever index it holds.
+        entry.style = current ? Qt::SolidLine : VGradedGeometry::VGradedSizePenStyle(i);
         entry.label = geometry.at(i).size + (current ? tr(" (this pattern)") : QString());
         entry.current = current;
         entries.append(entry);
@@ -2916,23 +2917,22 @@ void MainWindow::ReportGradedFailure(const QString &message)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
+void MainWindow::ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error)
 {
-    QVector<VLayoutPiece> pieces;
-    if (doc == nullptr || pattern == nullptr)
+    if (doc == nullptr || pattern == nullptr || pieces.isEmpty())
     {
-        return pieces;
+        return;
     }
 
     const QVector<quint32> graded = doc->GradedPieces();
     if (graded.isEmpty())
     { // Nothing was graded, so the sheet keeps the pattern's own details only.
-        return pieces;
+        return;
     }
 
     const QHash<quint32, VPiece> *patternPieces = pattern->DataPieces();
     QHash<quint32, quint32> anchors;
-    QHash<quint32, VPiece> sources;
+    QHash<quint32, QPointF> ownAnchors;
     QHash<quint32, QStringList> sizesByPiece;
     QHash<quint32, bool> allowanceByPiece;
     QStringList sizes;
@@ -2941,6 +2941,12 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
         const quint32 anchorId = doc->PieceGradedAnchorId(pieceId);
         if (anchorId == 0 || patternPieces == nullptr || not patternPieces->contains(pieceId))
         { // A piece that was renamed away or never had a point is not graded on the sheet either.
+            continue;
+        }
+
+        const QSharedPointer<VPointF> anchor = VAbstractPattern::GeometricPoint(pattern, anchorId);
+        if (anchor.isNull())
+        { // The point the sizes are lined up on is gone, so no size can be placed in the piece's own frame.
             continue;
         }
 
@@ -2966,14 +2972,14 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
         }
 
         anchors.insert(pieceId, anchorId);
-        sources.insert(pieceId, patternPieces->value(pieceId));
+        ownAnchors.insert(pieceId, anchor->toQPointF());
         sizesByPiece.insert(pieceId, own);
         allowanceByPiece.insert(pieceId, doc->PieceGradedSeamAllowance(pieceId));
     }
 
-    if (anchors.isEmpty() || sizes.isEmpty())
+    if (ownAnchors.isEmpty() || sizes.isEmpty())
     {
-        return pieces;
+        return;
     }
 
     if (doc->IsModified())
@@ -2983,7 +2989,7 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
             *error = tr("The pattern has unsaved changes. The graded sizes are read from the file on disk, "
                         "so save it first.");
         }
-        return pieces;
+        return;
     }
 
     const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
@@ -2991,7 +2997,7 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
     QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, error);
     if (chart.isNull())
     {
-        return pieces;
+        return;
     }
 
     if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
@@ -3000,7 +3006,7 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
         {
             *error = missing;
         }
-        return {};
+        return;
     }
 
     QStringList companionFiles;
@@ -3015,7 +3021,14 @@ auto MainWindow::GradedLayoutPieces(QString *error) -> QVector<VLayoutPiece>
     const QVector<VGradedSizeGeometry> geometry =
         VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchors, error);
 
-    return VGradedSizes::LayoutPieces(geometry, sources, sizesByPiece, allowanceByPiece);
+    // The pattern's own size is the solid line of every legend, so it heads the style order and the other sizes
+    // follow in chart order. The sheet then uses the same dash for a size the detail view does.
+    QStringList styleOrder = sizes;
+    styleOrder.prepend(doc->SizeChartColumn());
+
+    // Each size becomes an extra contour of its own detail, never a detail of its own.
+    VGradedSizes::ApplyGradedContours(pieces, geometry, ownAnchors, sizesByPiece, allowanceByPiece, styleOrder,
+                                      doc->SizeChartColumn());
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -3024,10 +3037,9 @@ auto MainWindow::LayoutDetails(const QVector<DetailForLayout> &details) -> QVect
     QVector<VLayoutPiece> listDetails = PrepareDetailsForLayout(details);
 
     QString error;
-    QVector<VLayoutPiece> graded;
     try
     {
-        graded = GradedLayoutPieces(&error);
+        ApplyGradedLayout(listDetails, &error);
     }
     catch (const VException &e)
     {
@@ -3036,16 +3048,11 @@ auto MainWindow::LayoutDetails(const QVector<DetailForLayout> &details) -> QVect
         error = e.ErrorMessage();
     }
 
-    if (graded.isEmpty())
+    if (not error.isEmpty())
     {
-        if (not error.isEmpty())
-        {
-            qWarning("Graded sizes: %s", qUtf8Printable(error));
-        }
-        return listDetails;
+        qWarning("Graded sizes: %s", qUtf8Printable(error));
     }
 
-    listDetails += graded;
     return listDetails;
 }
 //---------------------------------------------------------------------------------------------------------------------

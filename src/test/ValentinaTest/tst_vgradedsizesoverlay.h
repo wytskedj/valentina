@@ -47,6 +47,8 @@ private slots:
     void MarksArePartOfTheDrawing();
     // The pattern's own size is drawn by the piece, so a stack of one size alone draws nothing.
     void CurrentSizeAloneDrawsNothing();
+    // A size draws with the dash the legend gives it: the helper's own order, own size included.
+    void StylesFollowTheHelperOrder();
 };
 
 #endif // TST_VGRADEDSIZESOVERLAY_H
