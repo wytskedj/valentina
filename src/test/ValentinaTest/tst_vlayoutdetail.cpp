@@ -30,7 +30,9 @@
 #include "../vlayout/vlayoutgradedlegend.h"
 #include "../vlayout/vlayoutpiece.h"
 
+#include <QDataStream>
 #include <QGraphicsPathItem>
+#include <QGraphicsScene>
 #include <QPen>
 #include <QtDebug>
 
@@ -346,6 +348,91 @@ void TST_VLayoutDetail::OneDetailCarriesEverySize() const
     QCOMPARE(paths.constFirst()->pen().style(), Qt::DashLine);
     QCOMPARE(paths.constLast()->pen().style(), Qt::DotLine);
     QCOMPARE(legends, 1);
+
+    delete item; // NOLINT(cppcoreguidelines-owning-memory)
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The sheet is drawn from the scene items of each detail, so the extra sizes have to be there as items of their
+// own: children of the main item (a child is in the scene the moment its parent is), visible, and with the pen
+// the legend names. The paper copies pieces, so they also have to survive the stream the layout cache uses.
+void TST_VLayoutDetail::GradedContoursReachTheScene() const
+{
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = true;
+    parts.contour = {VLayoutPoint(0, 0), VLayoutPoint(100, 0), VLayoutPoint(100, 200), VLayoutPoint(0, 200)};
+    parts.allowance = {VLayoutPoint(-10, -10), VLayoutPoint(110, -10), VLayoutPoint(110, 210), VLayoutPoint(-10, 210)};
+    parts.ownSize = QStringLiteral("1");
+
+    VLayoutGradedContour dashed;
+    dashed.size = QStringLiteral("2");
+    dashed.penStyle = Qt::DashLine;
+    dashed.contour = {VLayoutPoint(0, 0), VLayoutPoint(104, 0), VLayoutPoint(104, 204), VLayoutPoint(0, 204)};
+
+    VLayoutGradedContour dotted;
+    dotted.size = QStringLiteral("3");
+    dotted.penStyle = Qt::DotLine;
+    dotted.contour = {VLayoutPoint(0, 0), VLayoutPoint(108, 0), VLayoutPoint(108, 208), VLayoutPoint(0, 208)};
+
+    parts.gradedContours = {dashed, dotted};
+
+    VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+    // A paper holds copies of the pieces, so the stream has to carry the extra sizes.
+    QByteArray buffer;
+    {
+        QDataStream out(&buffer, QIODevice::WriteOnly);
+        out << piece;
+    }
+    {
+        VLayoutPiece restored;
+        QDataStream in(&buffer, QIODevice::ReadOnly);
+        in >> restored;
+        QCOMPARE(restored.GetGradedContours().size(), 2);
+        QCOMPARE(restored.GetGradedOwnSize(), QStringLiteral("1"));
+        QCOMPARE(restored.GetGradedContours().constLast().penStyle, Qt::DotLine);
+        piece = restored;
+    }
+
+    QGraphicsItem *item =
+        piece.GetItem(/*textAsPaths=*/false, /*togetherWithNotches=*/false, /*showLayoutAllowance=*/false);
+    QGraphicsScene scene;
+    scene.addItem(item);
+
+    QVector<QGraphicsPathItem *> paths;
+    int legends = 0;
+    for (QGraphicsItem *child : item->childItems())
+    {
+        if (auto *path = qgraphicsitem_cast<QGraphicsPathItem *>(child); path != nullptr)
+        {
+            paths.append(path);
+
+            // The report of "only one size on the sheet" is what an invisible or detached item looks like.
+            QVERIFY(path->isVisible());
+            QVERIFY(path->parentItem() == item);
+            QCOMPARE(path->zValue(), item->zValue());
+            QVERIFY(not path->path().isEmpty());
+            QVERIFY(path->pen().style() == Qt::DashLine || path->pen().style() == Qt::DotLine);
+        }
+        else if (auto *legend = dynamic_cast<VLayoutGradedLegend *>(child); legend != nullptr)
+        {
+            ++legends;
+            QVERIFY(legend->isVisible());
+        }
+    }
+
+    QCOMPARE(paths.size(), 2);
+    QCOMPARE(legends, 1);
+
+    // One scene lookup, the way every writer sees the sheet: the piece plus its two sizes and its legend.
+    QCOMPARE(scene.items().size(), 4);
+
+    // A bigger size may not be cut off by the area the paper crops to.
+    QVERIFY(piece.MappedDetailBoundingRect().right() >= 108);
 
     delete item; // NOLINT(cppcoreguidelines-owning-memory)
 }

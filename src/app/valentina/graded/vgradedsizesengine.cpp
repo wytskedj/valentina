@@ -183,16 +183,34 @@ auto CopyToWorkDirectory(const QString &source, const QString &destination, QStr
 
 //---------------------------------------------------------------------------------------------------------------------
 auto PrepareWorkCopy(const QString &patternPath, const QStringList &companionFiles, const QString &tempRoot,
-                     QString *error) -> QString
+                     const QByteArray &patternXml, QString *error) -> QString
 {
     // The copy sits one folder down, so a companion written as "../Basismaten/chart.vszc" lands inside the
     // temporary directory instead of next to it.
     const QString root = QDir::cleanPath(tempRoot);
     const QString workDir = QDir(root).filePath(QStringLiteral("pattern"));
-    const QString copyPath = QDir(workDir).filePath(QFileInfo(patternPath).fileName());
-    if (not CopyToWorkDirectory(patternPath, copyPath, error))
+    const QString fileName = QFileInfo(patternPath).fileName();
+    const QString copyPath = QDir(workDir).filePath(fileName.isEmpty() ? QStringLiteral("pattern.val") : fileName);
+
+    if (patternXml.isEmpty())
     {
-        return {};
+        if (not CopyToWorkDirectory(patternPath, copyPath, error))
+        {
+            return {};
+        }
+    }
+    else
+    { // The document as it stands in memory, unsaved edits and all. The person's own file is never opened.
+        QFile copy(copyPath);
+        if (not QDir().mkpath(workDir) or not copy.open(QIODevice::WriteOnly) or copy.write(patternXml) != patternXml
+                                                                                                             .size())
+        {
+            if (error != nullptr)
+            {
+                *error = QCoreApplication::translate("VGradedSizes", "'%1' could not be written.").arg(copyPath);
+            }
+            return {};
+        }
     }
 
     for (const QString &companion : companionFiles)
@@ -372,8 +390,8 @@ auto VGradedSizes::GeometryForCurrentSize(const VAbstractPattern *doc, const VCo
 //---------------------------------------------------------------------------------------------------------------------
 auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes,
                             const QHash<quint32, quint32> &anchors, QString *error,
-                            const std::function<bool(const QString &size)> &progress)
-    -> QVector<VGradedSizeGeometry>
+                            const std::function<bool(const QString &size)> &progress,
+                            const QByteArray &patternXml) -> QVector<VGradedSizeGeometry>
 {
     QVector<VGradedSizeGeometry> result;
     if (sizes.isEmpty())
@@ -419,7 +437,7 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &compa
         const QString outputPath = dir.filePath(QStringLiteral("graded-size.json"));
 
         QString copyError;
-        const QString workPattern = PrepareWorkCopy(patternPath, companionFiles, dir.path(), &copyError);
+        const QString workPattern = PrepareWorkCopy(patternPath, companionFiles, dir.path(), patternXml, &copyError);
         if (workPattern.isEmpty())
         {
             if (error != nullptr)

@@ -42,6 +42,7 @@ private slots:
     void CreateFromParts() const;
     void PassmarksReachTheLayoutContour() const;
     void OneDetailCarriesEverySize() const;
+    void GradedContoursReachTheScene() const;
 
 private:
     void Case1() const;

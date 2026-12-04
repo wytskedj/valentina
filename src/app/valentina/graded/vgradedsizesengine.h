@@ -76,11 +76,15 @@ auto GeometryForCurrentSize(const VAbstractPattern *doc, const VContainer *data,
  * copy: the pattern itself, plus every companion file in `companionFiles` (paths as the pattern
  * stores them, relative to the pattern), copied into the run's temporary directory under the same
  * relative names. An absolute companion path is left where it is; only the pattern is locked.
+ *
+ * @p patternXml, when given, is the document as it stands in memory and is written as the work copy
+ * instead of @p patternPath, so a pattern with unsaved changes is graded as the person sees it. The
+ * companions still come from the folder of @p patternPath, which is where the person's files are.
  */
 auto Evaluate(const QString &patternPath, const QStringList &companionFiles, const QStringList &sizes,
               const QHash<quint32, quint32> &anchors, QString *error,
-              const std::function<bool(const QString &size)> &progress = {})
-    -> QVector<VGradedSizeGeometry>;
+              const std::function<bool(const QString &size)> &progress = {},
+              const QByteArray &patternXml = QByteArray()) -> QVector<VGradedSizeGeometry>;
 
 /**
  * @brief ApplyGradedContours hangs every other chosen size of a piece onto that piece's own layout detail, so one

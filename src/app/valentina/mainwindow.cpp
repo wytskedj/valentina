@@ -2760,12 +2760,6 @@ void MainWindow::GradePiece(quint32 pieceId)
         const quint32 anchorId = dialog.SelectedAnchor();
         const bool seamAllowance = dialog.SeamAllowance();
 
-        if (doc->IsModified())
-        { // The helper process reads the pattern from disk, so unsaved edits would be missing from the stack.
-            ReportGradedFailure(tr("Save the pattern first. The sizes are evaluated from the file on disk."));
-            return;
-        }
-
         if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
         {
             ReportGradedFailure(tr("%1 Nothing was drawn.").arg(missing));
@@ -2789,13 +2783,16 @@ void MainWindow::GradePiece(quint32 pieceId)
         }
 
         const QVector<VGradedSizeGeometry> geometry =
+            // The stack is read from the document as it stands, not from the file on disk: grading a piece marks
+            // the pattern as changed, so asking for a saved file would refuse the very stack that was just drawn.
             VGradedSizes::Evaluate(patternPath, companionFiles, sizes, {{pieceId, anchorId}}, &error,
                                    [this](const QString &size) -> bool
                                    {
                                        m_statusLabel->setText(tr("Evaluated size %1").arg(size));
                                        QCoreApplication::processEvents();
                                        return true;
-                                   });
+                                   },
+                                   doc->toByteArray());
 
         QApplication::restoreOverrideCursor();
 
@@ -2861,7 +2858,7 @@ auto MainWindow::GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, boo
         VGradedSizesLegend::Entry entry;
         // The piece draws its own size in its own solid line, so its row says solid, whatever index it holds.
         entry.style = current ? Qt::SolidLine : VGradedGeometry::VGradedSizePenStyle(i);
-        entry.label = geometry.at(i).size + (current ? tr(" (this pattern)") : QString());
+        entry.label = geometry.at(i).size;
         entry.current = current;
         entries.append(entry);
     }
@@ -2982,16 +2979,6 @@ void MainWindow::ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error
         return;
     }
 
-    if (doc->IsModified())
-    {
-        if (error != nullptr)
-        {
-            *error = tr("The pattern has unsaved changes. The graded sizes are read from the file on disk, "
-                        "so save it first.");
-        }
-        return;
-    }
-
     const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
     const QString chartPath = AbsoluteMPath(patternPath, doc->SizeChartPath());
     QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, error);
@@ -3018,8 +3005,10 @@ void MainWindow::ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error
         }
     }
 
+    // The document as it stands, unsaved edits included: grading a piece marks the pattern as changed, and the
+    // layout that follows must still show the sizes the person just chose.
     const QVector<VGradedSizeGeometry> geometry =
-        VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchors, error);
+        VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchors, error, {}, doc->toByteArray());
 
     // The pattern's own size is the solid line of every legend, so it heads the style order and the other sizes
     // follow in chart order. The sheet then uses the same dash for a size the detail view does.
