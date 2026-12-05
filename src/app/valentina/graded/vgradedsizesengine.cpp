@@ -36,6 +36,7 @@
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLineF>
 #include <QPainterPath>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -548,13 +549,19 @@ auto VGradedSizes::Evaluate(const QString &patternPath, const QStringList &compa
 //---------------------------------------------------------------------------------------------------------------------
 namespace
 {
-//---------------------------------------------------------------------------------------------------------------------
-auto GradedContourFor(const VGradedPieceGeometry &geometry, const QString &size, const QPointF &shift,
+
+auto GradedContourFor(const VGradedPieceGeometry &geometry, const QString &size, const QPointF &ownAnchor,
                       bool showAllowance, Qt::PenStyle penStyle) -> VLayoutGradedContour
 {
     VLayoutGradedContour contour;
     contour.size = size;
     contour.penStyle = penStyle;
+
+    // The lines stay exactly where this size's own measurements put them, and both anchor points travel with
+    // them: the layout turns the pair into the move that pins the size to the piece (VLayoutGradedContour::
+    // AnchorShift), so nothing here can be shifted twice or forgotten in one of the consumers.
+    contour.ownAnchor = ownAnchor;
+    contour.sizeAnchor = geometry.anchor;
 
     QVector<QPointF> seam;
     if (not geometry.seam.isEmpty())
@@ -566,7 +573,7 @@ auto GradedContourFor(const VGradedPieceGeometry &geometry, const QString &size,
     contour.contour.reserve(seam.size());
     for (const QPointF &point : seam)
     {
-        contour.contour.append(VLayoutPoint(point + shift));
+        contour.contour.append(VLayoutPoint(point));
     }
 
     if (showAllowance && not geometry.allowance.isEmpty())
@@ -575,7 +582,7 @@ auto GradedContourFor(const VGradedPieceGeometry &geometry, const QString &size,
         contour.allowance.reserve(polygon.size());
         for (const QPointF &point : polygon)
         {
-            contour.allowance.append(VLayoutPoint(point + shift));
+            contour.allowance.append(VLayoutPoint(point));
         }
     }
 
@@ -584,25 +591,21 @@ auto GradedContourFor(const VGradedPieceGeometry &geometry, const QString &size,
     {
         VLayoutPassmark mark;
         mark.type = StringToPassmarkLineType(passmark.type);
-        mark.lines.reserve(passmark.lines.size());
-        for (const QLineF &line : passmark.lines)
-        {
-            mark.lines.append(line.translated(shift));
-        }
+        mark.lines = passmark.lines;
         mark.baseLine = mark.lines.isEmpty() ? QLineF() : mark.lines.constFirst();
         contour.passmarks.append(mark);
     }
 
     if (geometry.grainline.enabled && geometry.grainline.visible)
     {
-        contour.grainline = geometry.grainline.mainLine.translated(shift);
+        contour.grainline = geometry.grainline.mainLine;
     }
 
     // The fold line is drawn by the piece from its type and the contour, so only the type is needed here; it is
     // the same line for every size, drawn at that size's outline.
     if (not geometry.foldline.line.isNull())
     {
-        contour.foldline = geometry.foldline.line.translated(shift);
+        contour.foldline = geometry.foldline.line;
     }
 
     return contour;
@@ -643,10 +646,11 @@ void VGradedSizes::ApplyGradedContours(QVector<VLayoutPiece> &pieces, const QVec
                 continue;
             }
 
-            // Every size is lined up on the same point of the piece, so the move that puts that point back on the
-            // pattern's own size is what places the size in this detail's frame.
-            const QPointF shift = ownAnchors.value(pieceId) - it.value().anchor;
-            contours.append(GradedContourFor(it.value(), size.size, shift, allowanceByPiece.value(pieceId, false),
+            // Every size is lined up on the same point of the piece. The pair of anchors rides along with the
+            // lines and the layout does the moving, so a size lands on the piece's own anchor there and nowhere
+            // else.
+            contours.append(GradedContourFor(it.value(), size.size, ownAnchors.value(pieceId),
+                                             allowanceByPiece.value(pieceId, false),
                                              VGradedGeometry::VGradedSizePenStyle(sizeOrder.indexOf(size.size))));
         }
 

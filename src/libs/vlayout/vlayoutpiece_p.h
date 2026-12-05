@@ -130,7 +130,7 @@ private:
     Q_DISABLE_ASSIGN_MOVE(VLayoutPieceData) // NOLINT
 
     static constexpr quint32 streamHeader{0x80D7D009}; // CRC-32Q string "VLayoutPieceData"
-    static constexpr quint16 classVersion{8};
+    static constexpr quint16 classVersion{9};
 };
 
 QT_WARNING_POP
@@ -172,6 +172,11 @@ inline auto operator<<(QDataStream &dataStream, const VLayoutPieceData &piece) -
 
     dataStream << piece.m_gradedContours;
     dataStream << piece.m_gradedOwnSize;
+    for (const VLayoutGradedContour &contour : piece.m_gradedContours)
+    { // The anchors travel with the size: Puzzle computes the same move Valentina did, from the same two points.
+        dataStream << contour.ownAnchor;
+        dataStream << contour.sizeAnchor;
+    }
 
     return dataStream;
 }
@@ -305,6 +310,15 @@ inline auto operator>>(QDataStream &dataStream, VLayoutPieceData &piece) -> QDat
     {
         dataStream >> piece.m_gradedContours;
         dataStream >> piece.m_gradedOwnSize;
+
+        if (actualClassVersion >= 9)
+        {
+            for (VLayoutGradedContour &contour : piece.m_gradedContours)
+            {
+                dataStream >> contour.ownAnchor;
+                dataStream >> contour.sizeAnchor;
+            }
+        }
     }
 
     return dataStream;

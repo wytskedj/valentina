@@ -46,6 +46,7 @@ private slots:
     void TwoSizesArePainted() const;
     void GradedContoursSurviveTheRawLayout() const;
     void GradedContoursArePaintedByThePiece() const;
+    void GradedSizesArePinnedToTheAnchor() const;
 
 private:
     void Case1() const;

@@ -1725,6 +1725,11 @@ void VLayoutPiece::SetGradedContours(const QVector<VLayoutGradedContour> &contou
 //---------------------------------------------------------------------------------------------------------------------
 auto VLayoutPiece::GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath
 {
+    // The one place a graded size is moved: this size's lines are stored in its own frame, so the difference
+    // between the two anchors is what lines it up on the piece's own size. Every other consumer draws the path
+    // this returns, so no second move can be added without showing up here.
+    const QPointF shift = contour.AnchorShift();
+
     QPainterPath path;
 
     if (not contour.contour.isEmpty())
@@ -1732,34 +1737,37 @@ auto VLayoutPiece::GradedContourPath(const VLayoutGradedContour &contour, bool m
         QVector<QPointF> points;
         CastTo(contour.contour, points);
         path = VGObject::PainterPath(points);
+        path.translate(shift);
     }
 
     if (not contour.allowance.isEmpty())
     {
         QVector<QPointF> points;
         CastTo(contour.allowance, points);
-        path.addPath(VGObject::PainterPath(points));
+        path.addPath(VGObject::PainterPath(points).translated(shift));
     }
 
     for (const VLayoutPassmark &passmark : contour.passmarks)
     {
         for (const QLineF &line : passmark.lines)
         {
-            path.moveTo(line.p1());
-            path.lineTo(line.p2());
+            const QLineF moved = line.translated(shift);
+            path.moveTo(moved.p1());
+            path.lineTo(moved.p2());
         }
     }
 
-    if (not contour.grainline.isNull())
-    {
-        path.moveTo(contour.grainline.p1());
-        path.lineTo(contour.grainline.p2());
-    }
+    for (const QLineF *line : {&contour.grainline, &contour.foldline})
+    { // The marks belong to the size as much as its outline does; a mark left behind is an offset nobody can see on
+      // the line it belongs to.
+        if (line->isNull())
+        {
+            continue;
+        }
 
-    if (not contour.foldline.isNull())
-    {
-        path.moveTo(contour.foldline.p1());
-        path.lineTo(contour.foldline.p2());
+        const QLineF moved = line->translated(shift);
+        path.moveTo(moved.p1());
+        path.lineTo(moved.p2());
     }
 
     return mapped ? d->m_matrix.map(path) : path;

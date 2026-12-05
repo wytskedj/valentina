@@ -34,6 +34,7 @@
 #include "../vlayout/vrawlayout.h"
 
 #include <QBuffer>
+#include <QLineF>
 #include <QDataStream>
 #include <QGraphicsRectItem>
 #include <QImage>
@@ -42,6 +43,8 @@
 #include <QGraphicsScene>
 #include <QPen>
 #include <QtDebug>
+
+#include <limits>
 
 //---------------------------------------------------------------------------------------------------------------------
 TST_VLayoutDetail::TST_VLayoutDetail(QObject *parent)
@@ -673,6 +676,8 @@ void TST_VLayoutDetail::GradedContoursSurviveTheRawLayout() const
     bigger.penStyle = Qt::DashLine;
     bigger.contour = square(30, 30, 170, 170);
     bigger.allowance = square(25, 25, 175, 175);
+    bigger.ownAnchor = QPointF(10, 10);
+    bigger.sizeAnchor = QPointF(-20, -15);
 
     VLayoutGradedContour largest;
     largest.size = QStringLiteral("3");
@@ -708,6 +713,9 @@ void TST_VLayoutDetail::GradedContoursSurviveTheRawLayout() const
     QCOMPARE(contours.at(0).penStyle, Qt::DashLine);
     QCOMPARE(contours.at(0).contour.size(), 5);
     QCOMPARE(contours.at(0).allowance.size(), 5);
+    QCOMPARE(contours.at(0).ownAnchor, QPointF(10, 10));
+    QCOMPARE(contours.at(0).sizeAnchor, QPointF(-20, -15));
+    QCOMPARE(contours.at(0).AnchorShift(), QPointF(30, 25));
 
     QCOMPARE(contours.at(1).size, QStringLiteral("3"));
     QCOMPARE(contours.at(1).penStyle, Qt::DotLine);
@@ -823,4 +831,116 @@ void TST_VLayoutDetail::GradedContoursArePaintedByThePiece() const
         }
     }
     QCOMPARE(emptyInk, 0);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// Every size of a piece is lined up on the anchor point the person picked for that piece: the outline of a size
+// may only be bigger, never moved off the piece it belongs to. The size is stored in its own frame, so the whole
+// claim is that the size's anchor ends up on the piece's own anchor - within 0.01 mm, on the sheet's path and on
+// the painter Puzzle uses, with the piece's own matrix applied.
+void TST_VLayoutDetail::GradedSizesArePinnedToTheAnchor() const
+{
+    auto square = [](qreal left, qreal top, qreal right, qreal bottom) -> QVector<VLayoutPoint>
+    {
+        return {VLayoutPoint(left, top), VLayoutPoint(right, top), VLayoutPoint(right, bottom),
+                VLayoutPoint(left, bottom), VLayoutPoint(left, top)};
+    };
+
+    auto distanceToPath = [](const QPointF &point, const QPainterPath &path) -> qreal
+    {
+        qreal best = std::numeric_limits<qreal>::max();
+        for (const QPolygonF &polygon : path.toSubpathPolygons())
+        {
+            for (int i = 0; i < polygon.size(); ++i)
+            {
+                const QPointF a = polygon.at(i);
+                const QPointF b = polygon.at((i + 1) % polygon.size());
+                const QPointF ab = b - a;
+                const qreal length2 = QPointF::dotProduct(ab, ab);
+                qreal t = 0;
+                if (length2 > 0)
+                {
+                    t = qBound(0.0, QPointF::dotProduct(point - a, ab) / length2, 1.0);
+                }
+                best = qMin(best, QLineF(point, a + t * ab).length());
+            }
+        }
+        return best;
+    };
+
+    const QPointF ownAnchor(20, 20); // the piece's own top-left corner, and the point the person graded on
+
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = false;
+    parts.contour = square(20, 20, 120, 120);
+    parts.ownSize = QStringLiteral("1");
+
+    // The same corner of the other size sits 40 to the left and 30 up in that size's own frame: the size grew away
+    // from the anchor, so its lines are nowhere near the piece until the anchors line them up.
+    VLayoutGradedContour bigger;
+    bigger.size = QStringLiteral("2");
+    bigger.penStyle = Qt::DashLine;
+    bigger.ownAnchor = ownAnchor;
+    bigger.sizeAnchor = QPointF(-20, -10);
+    bigger.contour = square(-20, -10, 130, 150);
+    bigger.allowance = square(-25, -15, 135, 155);
+    bigger.grainline = QLineF(-20, 70, 130, 70);
+
+    VLayoutGradedContour marks;
+    marks.size = QStringLiteral("2");
+    marks.penStyle = Qt::DotLine;
+    marks.ownAnchor = QPointF(5, 7);
+    marks.sizeAnchor = QPointF(0, 0);
+    marks.grainline = QLineF(0, 0, 10, 0);
+
+    parts.gradedContours = {bigger, marks};
+
+    VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+    piece.Scale(2, 2); // the piece is placed on the sheet by its own matrix; the sizes have to follow it
+
+    const QPointF mappedAnchor = static_cast<QPointF>(piece.GetMappedContourPoints().constFirst());
+    QCOMPARE(mappedAnchor, QPointF(40, 40));
+
+    const qreal tolerance = ToPixel(0.01, Unit::Mm);
+
+    const qreal sheetDistance = distanceToPath(mappedAnchor, piece.GradedContourPath(bigger, true));
+    QVERIFY2(sheetDistance <= tolerance,
+             qPrintable(QStringLiteral("the size is %1 mm off the anchor on the sheet")
+                            .arg(sheetDistance / ToPixel(1, Unit::Mm))));
+
+    // The marks travel with the size: the grainline is stored 20 units left of the anchor and must arrive there.
+    const qreal markDistance = distanceToPath(QPointF(10, 14), piece.GradedContourPath(marks, true));
+    QVERIFY2(markDistance <= tolerance,
+             qPrintable(QStringLiteral("the grainline is %1 mm off the size's anchor")
+                            .arg(markDistance / ToPixel(1, Unit::Mm))));
+
+    // The painter Puzzle uses draws the same path: the anchor is a corner of the size, so its ink reaches it.
+    QImage image(QSize(400, 400), QImage::Format_ARGB32);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        piece.PaintGradedContours(&painter, 1.5, Qt::black);
+    }
+
+    int inkAtAnchor = 0;
+    for (int x = 30; x < 50; ++x)
+    {
+        for (int y = 30; y < 50; ++y)
+        {
+            if (image.pixelColor(x, y).lightness() < 245)
+            {
+                ++inkAtAnchor;
+            }
+        }
+    }
+
+    qDebug().noquote() << "pinned to the anchor: sheet" << sheetDistance << "| grainline" << markDistance
+                       << "| ink at the anchor" << inkAtAnchor;
+
+    QVERIFY2(inkAtAnchor > 0, "the painted size does not reach the anchor point");
 }

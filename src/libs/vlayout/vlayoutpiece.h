@@ -83,12 +83,26 @@ QT_WARNING_DISABLE_GCC("-Wsuggest-final-methods")
 struct VLayoutGradedContour
 {
     QString size{};
+    /**
+     * @brief ownAnchor the point this size is lined up on, as the pattern's own size has it.
+     * @brief sizeAnchor the same point of this size, as this size's own measurements put it.
+     *
+     * The lines below are stored exactly as the helper wrote them, in that size's own frame. The move that puts
+     * the size on top of the piece is the difference between the two anchors, and GradedContourPath() applies it
+     * once. That is what keeps a size pinned to the anchor point: nothing else may add a move of its own, and a
+     * consumer that did would show the size offset from the piece it belongs to.
+     */
+    QPointF ownAnchor{};
+    QPointF sizeAnchor{};
     QVector<VLayoutPoint> contour{};
     QVector<VLayoutPoint> allowance{};
     QVector<VLayoutPassmark> passmarks{};
     QLineF grainline{};
     QLineF foldline{};
     Qt::PenStyle penStyle{Qt::DashLine};
+
+    /** @brief AnchorShift the move that takes the size from its own frame to the piece's own size. */
+    auto AnchorShift() const -> QPointF { return ownAnchor - sizeAnchor; }
 };
 
 auto operator<<(QDataStream &dataStream, const VLayoutGradedContour &contour) -> QDataStream &;
