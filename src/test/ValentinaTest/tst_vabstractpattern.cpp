@@ -31,12 +31,16 @@
 #include "../ifc/xml/vdomdocument.h"
 #include "../ifc/xml/vpatternconverter.h"
 #include "../ifc/xml/vpatterngraph.h"
+#include "../vgeometry/varc.h"
 #include "../vgeometry/vpointf.h"
 #include "../vgeometry/vspline.h"
 #include "../vgeometry/vsplinepath.h"
 #include "../vgeometry/vsplinepoint.h"
 #include "../vmisc/literals.h"
 #include "../vmisc/vabstractvalapplication.h"
+#include "../vpatterndb/vcontainer.h"
+#include "../vpatterndb/vpiece.h"
+#include "../vpatterndb/vpiecenode.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
 #include "../vtools/undocommands/renameobject.h"
@@ -615,4 +619,165 @@ void TST_VAbstractPattern::SizeChartSourceRoundTrip()
     reloaded.SetSizeChartColumn(QString());
     QCOMPARE(reloaded.SizeChartPath(), QString());
     QCOMPARE(reloaded.SizeChartColumn(), QString());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedSizesRoundTrip()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><nodes>"
+                                           "<node idObject='5' type='NodePoint'/>"
+                                           "<node idObject='6' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "<detail id='14' name='Back'><nodes>"
+                                           "<node idObject='11' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "</details></draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+
+    // A pattern that never opened the graded stack reads as empty, not as a stale choice.
+    QCOMPARE(doc.PieceGradedSizes(9), QStringList());
+    QCOMPARE(doc.PieceGradedAnchorId(9), 0U);
+    QVERIFY(doc.GradedPieces().isEmpty());
+
+    const QStringList sizes{QStringLiteral("40"), QStringLiteral("42"), QStringLiteral("44")};
+    doc.SetPieceGradedSizes(9, sizes);
+    doc.SetPieceGradedAnchorId(9, 5U);
+    doc.SetPieceGradedSizes(14, QStringList{QStringLiteral("40"), QStringLiteral("42")});
+    doc.SetPieceGradedAnchorId(14, 11U);
+
+    // The choice sits on the piece, so the second piece keeps its own point.
+    QCOMPARE(doc.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(doc.PieceGradedAnchorId(14), 11U);
+    QCOMPARE(doc.GradedPieces().size(), 2);
+
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    VPatternConverter converter(savedName);
+    QCOMPARE(converter.GetFormatVersionStr(), VPatternConverter::PatternMaxVerStr);
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(converter.Convert());
+    QCOMPARE(reloaded.PieceGradedSizes(9), sizes);
+    QCOMPARE(reloaded.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(reloaded.PieceGradedAnchorId(14), 11U);
+
+    reloaded.SetPieceGradedSizes(9, QStringList());
+    reloaded.SetPieceGradedAnchorId(9, 0U);
+    QCOMPARE(reloaded.PieceGradedSizes(9), QStringList());
+    QCOMPARE(reloaded.PieceGradedAnchorId(9), 0U);
+    QCOMPARE(reloaded.PieceGradedAnchorId(14), 11U);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedAnchorCandidatesSkipNonPoints()
+{
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    const quint32 pointId = data.AddGObject(QSharedPointer<VPointF>::create(VPointF(10., 20., u"P1"_s)));
+    const quint32 arcId =
+        data.AddGObject(QSharedPointer<VArc>::create(VArc(VPointF(0., 0., u"Center"_s), 10., 0., 90.)));
+    // A history record can outlive its object: this id is in no container at all.
+    const quint32 goneId = arcId + 100;
+
+    VPiece piece;
+    QVector<VPieceNode> nodes;
+    nodes.append(VPieceNode(pointId, Tool::SinglePoint, true));
+    nodes.append(VPieceNode(arcId, Tool::Arc, true));
+    nodes.append(VPieceNode(goneId, Tool::EndLine, true));
+    piece.GetPath().SetNodes(nodes);
+
+    // A curve and a stale record must be skipped, not turned into anchors.
+    const QVector<quint32> candidates = VAbstractPattern::PieceAnchorCandidates(&data, piece);
+    QCOMPARE(candidates.size(), 1);
+    QCOMPARE(candidates.at(0), pointId);
+
+    // The lookup behind that filter answers null instead of throwing VExceptionBadId out of the window.
+    QVERIFY(not VAbstractPattern::GeometricPoint(&data, pointId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, arcId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, goneId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(nullptr, pointId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, NULL_ID).isNull());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedStackMovesToThePiece()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    // A 1.2.4 file keeps the stack and its anchor on <measurements>; the anchor is a node of the first piece.
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>1.2.4</version><unit>cm</unit>"
+                                           "<measurements path='' gradedSizes='1 2' gradedAnchor='5'/>"
+                                           "<increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><nodes>"
+                                           "<node idObject='5' type='NodePoint'/>"
+                                           "<node idObject='6' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "<detail id='14' name='Back'><nodes>"
+                                           "<node idObject='11' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "</details></draw></pattern>");
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    VPatternConverter converter(fileName);
+    const QString converted = converter.Convert();
+    QVERIFY(not converted.isEmpty());
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    // The piece that holds the anchor keeps the stack; the other piece stays out of it.
+    QCOMPARE(doc.PieceGradedSizes(9), QStringList({QStringLiteral("1"), QStringLiteral("2")}));
+    QCOMPARE(doc.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(doc.PieceGradedSizes(14), QStringList());
+    QCOMPARE(doc.PieceGradedAnchorId(14), 0U);
+    QCOMPARE(doc.GradedPieces(), QVector<quint32>{9});
+
+    // Before 1.2.6 the stack drew no allowance, so a converted file asks for none.
+    QCOMPARE(doc.PieceGradedSeamAllowance(9), false);
+    QCOMPARE(doc.PieceGradedSeamAllowance(14), false);
+
+    // Nothing is left on the pattern itself.
+    const QDomNodeList measurements = doc.elementsByTagName(QStringLiteral("measurements"));
+    QVERIFY(measurements.size() == 1);
+    QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedSizes")));
+    QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedAnchor")));
+
+    // The allowance switch is the piece's own, and it is written on the same element as the sizes.
+    doc.SetPieceGradedSeamAllowance(9, true);
+    QCOMPARE(doc.PieceGradedSeamAllowance(9), true);
+    QCOMPARE(doc.PieceGradedSeamAllowance(14), false);
+
+    const QDomNodeList details = doc.elementsByTagName(QStringLiteral("detail"));
+    QVERIFY(details.size() == 2);
+    QCOMPARE(details.at(0).toElement().attribute(QStringLiteral("gradedSeamAllowance")), QStringLiteral("true"));
+    QVERIFY(not details.at(1).toElement().hasAttribute(QStringLiteral("gradedSeamAllowance")));
 }

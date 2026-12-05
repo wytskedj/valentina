@@ -51,6 +51,10 @@ private slots:
     // Opening through the converter is the GUI path; a current-version file has to pass it
     void ConverterOpensCurrentVersion();
     void MeasurementFilesStillOpen();
+    // Grading judges only the rows the chart declares: a pattern holds far more measurements than a chart has.
+    void MissingRowsIgnoresUndeclaredMeasurements();
+    // A row of the chart without a value for the chosen size is still an error, and it names the row.
+    void MissingRowsNamesAnEmptyCell();
 };
 
 #endif // TST_VSIZECHART_H

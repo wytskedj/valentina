@@ -33,6 +33,7 @@
 #include <QPointer>
 #include <QDesktopServices>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -42,6 +43,8 @@
 #include <QGlobalStatic>
 #include <QImageReader>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QProcess>
 #include <QProgressBar>
@@ -62,6 +65,7 @@
 #include <thread>
 
 #include "../vpropertyexplorer/qtcolorpicker.h"
+#include "../vmisc/exception/vexception.h"
 #include "../ifc/exception/vexceptionconversionerror.h"
 #include "../ifc/exception/vexceptionemptyparameter.h"
 #include "../ifc/exception/vexceptioninvalidhistory.h"
@@ -78,6 +82,10 @@
 #include "../vformat/vpatternrecipe.h"
 #include "../vformat/vsizechart.h"
 #include "../vganalytics/vganalytics.h"
+#include "graded/vgradedgeometry.h"
+#include "graded/vgradedsizesengine.h"
+#include "graded/vgradedsizesoverlay.h"
+#include "graded/vgradedpiecedialog.h"
 #include "../vlayout/dialogs/dialoglayoutscale.h"
 #include "../vlayout/dialogs/watermarkwindow.h"
 #include "../vlayout/vlayoutexporter.h"
@@ -2633,6 +2641,490 @@ void MainWindow::LoadSizeChart()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::ConnectGradedPieces()
+{
+    if (pattern == nullptr)
+    {
+        return;
+    }
+
+    // The menu entry lives on the piece itself, so every piece that can reach the screen gets a connection once.
+    const QHash<quint32, VPiece> *pieces = pattern->DataPieces();
+    if (pieces == nullptr)
+    {
+        return;
+    }
+
+    for (auto it = pieces->constBegin(); it != pieces->constEnd(); ++it)
+    {
+        try
+        {
+            if (auto *tool = qobject_cast<VToolSeamAllowance *>(VAbstractPattern::getTool(it.key())))
+            {
+                connect(tool, &VToolSeamAllowance::GradingRequested, this, &MainWindow::GradePiece,
+                        Qt::UniqueConnection);
+            }
+        }
+        catch (const VExceptionBadId &)
+        { // A record the pattern lists but no longer builds is simply not offered.
+        }
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::GradePiece(quint32 pieceId)
+{
+    if (doc == nullptr || pattern == nullptr)
+    {
+        return;
+    }
+
+    // Nothing here may end the program: a bad id or a refused file leaves the window open with one line saying so.
+    try
+    {
+        const QHash<quint32, VPiece> *pieces = pattern->DataPieces();
+        if (pieces == nullptr || not pieces->contains(pieceId))
+        {
+            return;
+        }
+
+        if (doc->SizeChartPath().isEmpty())
+        {
+            ReportGradedFailure(tr("This pattern has no size chart. Load one from the Measurements menu first."));
+            return;
+        }
+
+        const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+        const QString chartPath = AbsoluteMPath(patternPath, doc->SizeChartPath());
+        QString error;
+        QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, &error);
+        if (chart.isNull())
+        {
+            qCWarning(vMainWindow, "%s", qUtf8Printable(error));
+            ReportGradedFailure(error.section(u'\n', 0, 0).trimmed());
+            return;
+        }
+
+        if (chart->Sizes().size() < 2)
+        {
+            ReportGradedFailure(tr("The size chart '%1' needs at least two size columns to grade a piece.")
+                                    .arg(QFileInfo(chartPath).fileName()));
+            return;
+        }
+
+        const VPiece &piece = pieces->value(pieceId);
+
+        QVector<VGradedAnchor> anchors;
+        for (const quint32 id : VAbstractPattern::PieceAnchorCandidates(pattern, piece))
+        {
+            VGradedAnchor anchor;
+            anchor.id = id;
+
+            const QSharedPointer<VPointF> point = VAbstractPattern::GeometricPoint(pattern, id);
+            anchor.name = point.isNull() ? QString() : point->ObjectName();
+            if (anchor.name.isEmpty())
+            {
+                anchor.name = QString::number(id);
+            }
+
+            anchors.append(anchor);
+        }
+
+        if (anchors.isEmpty())
+        {
+            ReportGradedFailure(tr("Piece '%1' has no point to line its sizes up on.").arg(piece.GetName()));
+            return;
+        }
+
+        VGradedPieceDialog dialog(piece.GetName(), chart->Sizes(), doc->SizeChartColumn(),
+                                  doc->PieceGradedSizes(pieceId), anchors, doc->PieceGradedAnchorId(pieceId),
+                                  doc->PieceGradedSeamAllowance(pieceId), this);
+        if (dialog.exec() != QDialog::Accepted)
+        {
+            return;
+        }
+
+        if (dialog.Cleared())
+        {
+            doc->SetPieceGradedSizes(pieceId, {});
+            doc->SetPieceGradedAnchorId(pieceId, 0);
+            doc->SetPieceGradedSeamAllowance(pieceId, false);
+            RemoveGradedOverlay(pieceId);
+            m_statusLabel->setText(tr("Piece '%1' is no longer graded.").arg(piece.GetName()));
+            return;
+        }
+
+        // The pattern's own size is always part of the stack: it is the outline the others are laid against.
+        const QStringList sizes = dialog.SelectedSizes();
+        const quint32 anchorId = dialog.SelectedAnchor();
+        const bool seamAllowance = dialog.SeamAllowance();
+
+        if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
+        {
+            ReportGradedFailure(tr("%1 Nothing was drawn.").arg(missing));
+            return;
+        }
+
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        m_statusLabel->setText(tr("Evaluating the sizes..."));
+        QCoreApplication::processEvents();
+
+        // The helper works on a copy: the person has this very pattern open, and Valentina refuses a second
+        // process the lock it already holds. The chart and the measurement file are linked by relative paths,
+        // so they travel along to the same relative place next to the copy.
+        QStringList companionFiles;
+        for (const QString &companion : {doc->SizeChartPath(), doc->MPath()})
+        {
+            if (not companion.isEmpty())
+            {
+                companionFiles.append(companion);
+            }
+        }
+
+        const QVector<VGradedSizeGeometry> geometry =
+            // The stack is read from the document as it stands, not from the file on disk: grading a piece marks
+            // the pattern as changed, so asking for a saved file would refuse the very stack that was just drawn.
+            VGradedSizes::Evaluate(patternPath, companionFiles, sizes, {{pieceId, anchorId}}, &error,
+                                   [this](const QString &size) -> bool
+                                   {
+                                       m_statusLabel->setText(tr("Evaluated size %1").arg(size));
+                                       QCoreApplication::processEvents();
+                                       return true;
+                                   },
+                                   doc->toByteArray());
+
+        QApplication::restoreOverrideCursor();
+
+        if (geometry.isEmpty())
+        {
+            qWarning("Graded sizes: %s", qUtf8Printable(error));
+            ReportGradedFailure(error.section(u'\n', 0, 0).trimmed());
+            return;
+        }
+
+        doc->SetPieceGradedSizes(pieceId, sizes);
+        doc->SetPieceGradedAnchorId(pieceId, anchorId);
+        doc->SetPieceGradedSeamAllowance(pieceId, seamAllowance);
+
+        RemoveGradedOverlay(pieceId);
+        // The stack is not a selection of its own: it is extra lines of the piece, and the piece draws them.
+        GradedOverlay(geometry, seamAllowance, pieceId);
+
+        m_statusLabel->setText(tr("%1 sizes stacked on piece '%2'.").arg(geometry.size()).arg(piece.GetName()));
+    }
+    catch (const VException &e)
+    {
+        ReportGradedFailure(e.ErrorMessage());
+    }
+    catch (const std::exception &e)
+    {
+        ReportGradedFailure(QString::fromUtf8(e.what()));
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, bool seamAllowance, quint32 pieceId)
+    -> VGradedSizesOverlay *
+{
+    if (geometry.isEmpty() || m_sceneDetails == nullptr)
+    {
+        return nullptr;
+    }
+
+    // The stack is a child of the piece's own item, so it follows the piece instead of sitting loose in the
+    // scene. The helper writes the pattern's coordinates, which are the item's own coordinates, so no shift.
+    QGraphicsItem *owner = nullptr;
+    if (auto *tool = qobject_cast<VToolSeamAllowance *>(VAbstractPattern::getTool(pieceId)))
+    {
+        owner = dynamic_cast<QGraphicsItem *>(tool);
+    }
+
+    auto *overlay = new VGradedSizesOverlay(owner);
+    if (owner == nullptr)
+    {
+        m_sceneDetails->addItem(overlay);
+    }
+
+    overlay->SetGeometry(geometry, doc->SizeChartColumn(), seamAllowance);
+
+    auto *legend = new VGradedSizesLegend(overlay);
+
+    QVector<VGradedSizesLegend::Entry> entries;
+    entries.reserve(geometry.size());
+    for (qsizetype i = 0; i < geometry.size(); ++i)
+    {
+        const bool current = geometry.at(i).size == doc->SizeChartColumn();
+        VGradedSizesLegend::Entry entry;
+        // The piece draws its own size in its own solid line, so its row says solid, whatever index it holds.
+        entry.style = current ? Qt::SolidLine : VGradedGeometry::VGradedSizePenStyle(i);
+        entry.label = geometry.at(i).size;
+        entry.current = current;
+        entries.append(entry);
+    }
+    legend->SetEntries(entries);
+
+    // The legend keeps its pixel size whatever the zoom is, so it only needs a corner of the stack to sit on.
+    legend->setPos(overlay->boundingRect().topLeft() + QPointF(40, 40));
+    legend->setVisible(true);
+    overlay->setVisible(true);
+
+    m_gradedOverlays.insert(pieceId, overlay);
+    return overlay;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::RemoveGradedOverlay(quint32 pieceId)
+{
+    const auto it = m_gradedOverlays.find(pieceId);
+    if (it == m_gradedOverlays.end())
+    {
+        return;
+    }
+
+    if (VGradedSizesOverlay *overlay = it.value())
+    { // The legend is the overlay's child, so it goes with it.
+        delete overlay;
+    }
+    m_gradedOverlays.erase(it);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::ClearGradedSizes()
+{
+    for (const QPointer<VGradedSizesOverlay> &overlay : std::as_const(m_gradedOverlays))
+    {
+        if (overlay != nullptr)
+        {
+            delete overlay;
+        }
+    }
+    m_gradedOverlays.clear();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::ReportGradedFailure(const QString &message)
+{
+    QApplication::restoreOverrideCursor();
+    if (m_statusLabel != nullptr)
+    { // One line in the window, and the whole of it in the log.
+        m_statusLabel->setText(message.section(u'\n', 0, 0).trimmed());
+    }
+    qCWarning(vMainWindow, "%s", qUtf8Printable(message));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error)
+{
+    if (doc == nullptr || pattern == nullptr || pieces.isEmpty())
+    {
+        return;
+    }
+
+    const QVector<quint32> graded = doc->GradedPieces();
+    if (graded.isEmpty())
+    { // Nothing was graded, so the sheet keeps the pattern's own details only.
+        return;
+    }
+
+    const QHash<quint32, VPiece> *patternPieces = pattern->DataPieces();
+    QHash<quint32, quint32> anchors;
+    QHash<quint32, QPointF> ownAnchors;
+    QHash<quint32, QStringList> sizesByPiece;
+    QHash<quint32, bool> allowanceByPiece;
+    QStringList sizes;
+    for (const quint32 pieceId : graded)
+    {
+        const quint32 anchorId = doc->PieceGradedAnchorId(pieceId);
+        if (anchorId == 0 || patternPieces == nullptr || not patternPieces->contains(pieceId))
+        { // A piece that was renamed away or never had a point is not graded on the sheet either.
+            continue;
+        }
+
+        const QSharedPointer<VPointF> anchor = VAbstractPattern::GeometricPoint(pattern, anchorId);
+        if (anchor.isNull())
+        { // The point the sizes are lined up on is gone, so no size can be placed in the piece's own frame.
+            continue;
+        }
+
+        // The piece's own size is already on the sheet as the detail it was drawn as.
+        QStringList own;
+        for (const QString &size : doc->PieceGradedSizes(pieceId))
+        {
+            if (size == doc->SizeChartColumn() || own.contains(size))
+            {
+                continue;
+            }
+
+            own.append(size);
+            if (not sizes.contains(size))
+            {
+                sizes.append(size);
+            }
+        }
+
+        if (own.isEmpty())
+        {
+            continue;
+        }
+
+        anchors.insert(pieceId, anchorId);
+        ownAnchors.insert(pieceId, anchor->toQPointF());
+        sizesByPiece.insert(pieceId, own);
+        allowanceByPiece.insert(pieceId, doc->PieceGradedSeamAllowance(pieceId));
+    }
+
+    if (ownAnchors.isEmpty() || sizes.isEmpty())
+    {
+        return;
+    }
+
+    const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+    const QString chartPath = AbsoluteMPath(patternPath, doc->SizeChartPath());
+    QSharedPointer<VSizeChart> const chart = LoadSizeChartFile(chartPath, error);
+    if (chart.isNull())
+    {
+        return;
+    }
+
+    if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
+    {
+        if (error != nullptr)
+        {
+            *error = missing;
+        }
+        return;
+    }
+
+    QStringList companionFiles;
+    for (const QString &companion : {doc->SizeChartPath(), doc->MPath()})
+    {
+        if (not companion.isEmpty())
+        {
+            companionFiles.append(companion);
+        }
+    }
+
+    // The document as it stands, unsaved edits included: grading a piece marks the pattern as changed, and the
+    // layout that follows must still show the sizes the person just chose.
+    const QVector<VGradedSizeGeometry> geometry =
+        VGradedSizes::Evaluate(patternPath, companionFiles, sizes, anchors, error, {}, doc->toByteArray());
+
+    // The pattern's own size is the solid line of every legend, so it heads the style order and the other sizes
+    // follow in chart order. The sheet then uses the same dash for a size the detail view does.
+    QStringList styleOrder = sizes;
+    styleOrder.prepend(doc->SizeChartColumn());
+
+    // Each size becomes an extra contour of its own detail, never a detail of its own.
+    VGradedSizes::ApplyGradedContours(pieces, geometry, ownAnchors, sizesByPiece, allowanceByPiece, styleOrder,
+                                      doc->SizeChartColumn());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto MainWindow::LayoutDetails(const QVector<DetailForLayout> &details) -> QVector<VLayoutPiece>
+{
+    QVector<VLayoutPiece> listDetails = PrepareDetailsForLayout(details);
+
+    QString error;
+    try
+    {
+        ApplyGradedLayout(listDetails, &error);
+    }
+    catch (const VException &e)
+    {
+        // A graded size that cannot be built never takes the pattern's own details off the sheet.
+        qWarning("Graded sizes: %s", qUtf8Printable(e.ErrorMessage()));
+        error = e.ErrorMessage();
+    }
+
+    if (not error.isEmpty())
+    {
+        qWarning("Graded sizes: %s", qUtf8Printable(error));
+    }
+
+    return listDetails;
+}
+//---------------------------------------------------------------------------------------------------------------------
+void MainWindow::DoGradedSizeHelper(const VCommandLinePtr &cmd)
+{
+    // This runs instead of --export: no main window is shown, the pattern is only read and the geometry of one
+    // size chart column is written out. Opening a pattern into the window needs a working platform plugin, and
+    // the offscreen one is not that on every machine, so the console route is the one that holds.
+    const QString outputPath = cmd->OptGradedOut();
+    const QString size = cmd->OptGradedSize();
+    const QHash<quint32, quint32> anchors = cmd->OptGradedAnchors();
+
+    auto Fail = [&outputPath](const QString &message)
+    {
+        QJsonObject json;
+        json.insert(QStringLiteral("error"), message);
+
+        QFile file(outputPath);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        {
+            file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));
+            file.close();
+        }
+
+        qCCritical(vMainWindow, "%s", qUtf8Printable(message));
+        QCoreApplication::exit(V_EX_DATAERR);
+    };
+
+    if (size.isEmpty() || anchors.isEmpty())
+    {
+        Fail(tr("The graded size request is incomplete."));
+        return;
+    }
+
+    const QString patternPath = VAbstractValApplication::VApp()->GetPatternPath();
+    if (doc->SizeChartPath().isEmpty())
+    {
+        Fail(tr("The pattern has no size chart."));
+        return;
+    }
+
+    // The document opened on the column stored in the pattern. This run needs another one, so the column
+    // is swapped in here, in a process whose document is thrown away once the geometry is written.
+    QString error;
+    if (not ApplySizeChart(AbsoluteMPath(patternPath, doc->SizeChartPath()), size, &error))
+    {
+        Fail(error);
+        return;
+    }
+
+    doc->LiteParseTree(Document::FullLiteParse);
+
+    QJsonObject json;
+    try
+    {
+        json = VGradedSizes::GeometryForCurrentSize(doc, pattern, size, anchors, &error);
+    }
+    catch (const VException &e)
+    { // A pattern the helper cannot read is a message for the window, not a reason to end the helper.
+        Fail(e.ErrorMessage());
+        return;
+    }
+
+    if (not error.isEmpty())
+    {
+        Fail(error);
+        return;
+    }
+
+    QFile file(outputPath);
+    if (not file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    {
+        Fail(tr("The geometry file '%1' could not be written.").arg(outputPath));
+        return;
+    }
+
+    file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));
+    file.close();
+
+    QCoreApplication::exit(V_EX_OK);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 void MainWindow::UnloadMeasurements()
 {
     if (doc->MPath().isEmpty() && doc->SizeChartPath().isEmpty())
@@ -4448,6 +4940,10 @@ void MainWindow::ActionDraw(bool checked)
         qCDebug(vMainWindow, "Show draw scene");
         ArrowTool(true);
 
+        // The graded stack belongs to the Details stage; leaving it drops the stack so a stale outline
+        // cannot hang over other pieces.
+        ClearGradedSizes();
+
         const auto resource = QStringLiteral("icon");
 
         m_leftGoToStage->setPixmap(VTheme::GetPixmapResource(resource, QStringLiteral("24x24/go-next-skip.png")));
@@ -4580,6 +5076,7 @@ void MainWindow::ActionDetails(bool checked)
 
         WarningNotUniquePieceName(pattern->DataPieces());
         RefreshPieceGeometry();
+        ConnectGradedPieces();
     }
     else
     {
@@ -4601,6 +5098,9 @@ void MainWindow::ActionLayout(bool checked)
     }
 
     ArrowTool(true);
+
+    // The stack is a Details function; the layout stage lays the graded sizes out as details of their own.
+    ClearGradedSizes();
 
     if (m_drawMode)
     {
@@ -4654,7 +5154,7 @@ void MainWindow::ActionLayout(bool checked)
 
     try
     {
-        listDetails = PrepareDetailsForLayout(details);
+        listDetails = LayoutDetails(details);
     }
     catch (VException &e)
     {
@@ -4866,7 +5366,7 @@ void MainWindow::on_actionCreateManualLayout_triggered()
         QVector<VLayoutPiece> listDetails;
         try
         {
-            listDetails = PrepareDetailsForLayout(detailsInLayout);
+            listDetails = LayoutDetails(detailsInLayout);
         }
         catch (VException &e)
         {
@@ -4950,7 +5450,7 @@ void MainWindow::on_actionUpdateManualLayout_triggered()
         QVector<VLayoutPiece> listDetails;
         try
         {
-            listDetails = PrepareDetailsForLayout(detailsInLayout);
+            listDetails = LayoutDetails(detailsInLayout);
         }
         catch (VException &e)
         {
@@ -7075,6 +7575,7 @@ void MainWindow::CreateActions()
         ui->menuMeasurements->insertAction(ui->actionUnloadMeasurements, m_actionLoadSizeChart);
         ui->menuMeasurements->insertSeparator(ui->actionUnloadMeasurements);
     }
+
     connect(ui->actionExportAs, &QAction::triggered, this, &MainWindow::ExportLayoutAs);
     connect(ui->actionPrintPreview, &QAction::triggered, this, &MainWindow::PrintPreviewOrigin);
     connect(ui->actionPrintPreviewTiled, &QAction::triggered, this, &MainWindow::PrintPreviewTiled);
@@ -7363,7 +7864,9 @@ auto MainWindow::LoadPattern(QString fileName, const QString &customMeasureFile)
         QString fixedMPath;
 
         // See issue #976. Pattern can lost link to measurements
-        if (path.isEmpty() && doc->RequiresMeasurements())
+        // A pattern whose measurements come from a size chart column has no measurement file to link to, so the
+        // missing link is only an error when there is no chart either.
+        if (path.isEmpty() && doc->RequiresMeasurements() && doc->SizeChartPath().isEmpty())
         {
             const auto fakePath = QStringLiteral("unknown_measurements.vit");
             // Check if exist
@@ -7510,6 +8013,7 @@ auto MainWindow::LoadPattern(QString fileName, const QString &customMeasureFile)
 
         VAbstractValApplication::VApp()->setOpeningPattern(); // End opening file
         m_statusLabel->setText(QString());
+
         return true;
     }
 
@@ -7757,7 +8261,7 @@ void MainWindow::ExportDetailsAs(bool checked)
     QVector<VLayoutPiece> listDetails;
     try
     {
-        listDetails = PrepareDetailsForLayout(detailsInLayout);
+        listDetails = LayoutDetails(detailsInLayout);
     }
     catch (VException &e)
     {
@@ -8077,7 +8581,7 @@ auto MainWindow::DoExport(const VCommandLinePtr &expParams) -> bool
     }
     try
     {
-        listDetails = PrepareDetailsForLayout(details);
+        listDetails = LayoutDetails(details);
     }
     catch (const VException &e)
     {
@@ -8411,6 +8915,12 @@ void MainWindow::ProcessCMD()
                        qUtf8Printable(tr("Error parsing file.")),
                        qUtf8Printable(e.ErrorMessage()));
             QCoreApplication::exit(V_EX_DATAERR);
+            return;
+        }
+
+        if (cmd->IsGradedSizeHelperEnabled())
+        { // Console mode only: read the pattern, write one size's outlines, end. No window is ever shown.
+            DoGradedSizeHelper(cmd);
             return;
         }
 

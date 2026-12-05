@@ -39,6 +39,16 @@ public:
 
 private slots:
     void RemoveDublicates() const;
+    void CreateFromParts() const;
+    void PassmarksReachTheLayoutContour() const;
+    void OneDetailCarriesEverySize() const;
+    void GradedContoursReachTheScene() const;
+    void TwoSizesArePainted() const;
+    void GradedContoursSurviveTheRawLayout() const;
+    void GradedContoursArePaintedByThePiece() const;
+    void GradedSizesArePinnedToTheAnchor() const;
+    void EveryPartOfAGradedSizeMovesWithItsAnchor() const;
+    void GradedSizesRideWithAPlacedPiece() const;
 
 private:
     void Case1() const;

@@ -475,6 +475,28 @@ auto VSizeChart::HasValue(const QString &name, const QString &size) const -> boo
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VSizeChart::MissingRows(const QString &size) const -> QStringList
+{
+    QStringList missing;
+
+    const QStringList rows = RowNames();
+    for (const QString &row : rows)
+    {
+        if (not Formula(row).simplified().isEmpty())
+        { // A row computed from the other rows needs no value of its own.
+            continue;
+        }
+
+        if (not HasValue(row, size))
+        {
+            missing.append(row);
+        }
+    }
+
+    return missing;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VSizeChart::Value(const QString &name, const QString &size) const -> qreal
 {
     const QDomElement cell = FindValue(name, size);

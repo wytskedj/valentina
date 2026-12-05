@@ -513,6 +513,29 @@ void VLayoutExporter::ExportToRLD(const QVector<VLayoutPiece> &details) const
         scaledPieces.append(detail);
     }
 
+    // A manual layout carries every size of a piece as extra lines of that piece, so the sizes that reach Puzzle are
+    // worth a line in the log: a piece that arrives without them is a piece whose extra sizes were lost on the way.
+    for (const VLayoutPiece &detail : std::as_const(scaledPieces))
+    {
+        if (detail.GetGradedContours().isEmpty())
+        {
+            continue;
+        }
+
+        QStringList sizes;
+        for (const VLayoutGradedContour &contour : detail.GetGradedContours())
+        {
+            sizes << QStringLiteral("%1 (style %2, %3 points, %4 with allowance)")
+                         .arg(contour.size)
+                         .arg(static_cast<int>(contour.penStyle))
+                         .arg(contour.contour.size())
+                         .arg(contour.allowance.size());
+        }
+
+        qDebug("VLayoutExporter::ExportToRLD: piece '%s' carries %d extra sizes: %s", qUtf8Printable(detail.GetName()),
+               static_cast<int>(detail.GetGradedContours().size()), qUtf8Printable(sizes.join(QStringLiteral("; "))));
+    }
+
     VRawLayoutData layoutData;
     layoutData.pieces = scaledPieces;
 

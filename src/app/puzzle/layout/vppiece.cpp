@@ -126,6 +126,7 @@ void VPPiece::Update(const VPPiecePtr &piece)
     SetPatternLabelData(piece->GetPatternLabelData());
     SetSeamMirrorLine(piece->GetSeamMirrorLine());
     SetSeamAllowanceMirrorLine(piece->GetSeamAllowanceMirrorLine());
+    SetGradedContours(piece->GetGradedContours(), piece->GetGradedOwnSize());
     SetFoldLineLabel(piece->GetFoldLineLabel());
     SetFoldLineLabelAlignment(piece->GetFoldLineLabelAlignment());
     SetFoldLineType(piece->GetFoldLineType());
@@ -773,4 +774,8 @@ void VPPiece::CleanPosition(const VPPiecePtr &piece)
     piece->SetPatternLabelRect(MapVector(piece->GetPatternLabelRect(), matrix));
     piece->SetSeamMirrorLine(matrix.map(piece->GetSeamMirrorLine()));
     piece->SetSeamAllowanceMirrorLine(matrix.map(piece->GetSeamAllowanceMirrorLine()));
+
+    // The other sizes of this piece are lines of it, so they sit in the same frame as the lines above. Leave them
+    // behind and every extra size of a placed piece draws wherever the piece used to be, detached from it.
+    piece->TranslateGradedContours(matrix);
 }

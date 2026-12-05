@@ -168,6 +168,10 @@ public:
     auto boundingRect() const -> QRectF override;
     auto shape() const -> QPainterPath override;
 
+signals:
+    /** @brief GradingRequested asks the window to open this piece's grading dialog. */
+    void GradingRequested(quint32 pieceId);
+
 public slots:
     void FullUpdateFromGuiApply() override;
     void FullUpdateFromFile() override;

@@ -134,6 +134,11 @@ extern const QString LONG_OPTION_NEST_QUANTITY;
 extern const QString LONG_OPTION_PREFER_ONE_SHEET_SOLUTION;
 extern const QString LONG_OPTION_BOUNDARY_TOGETHER_WITH_NOTCHES;
 
+// Graded sizes helper: one pattern, one size chart column, one anchor point, one JSON file.
+extern const QString LONG_OPTION_GRADED_OUT;
+extern const QString LONG_OPTION_GRADED_SIZE;
+extern const QString LONG_OPTION_GRADED_ANCHOR;
+
 auto AllKeys() -> QStringList;
 
 #endif // COMMANDOPTIONS_H

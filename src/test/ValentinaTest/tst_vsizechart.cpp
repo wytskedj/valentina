@@ -319,6 +319,84 @@ void TST_VSizeChart::MeasurementFilesStillOpen()
     QCOMPARE(reopened->Units(), Unit::Cm);
 }
 
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::MissingRowsIgnoresUndeclaredMeasurements()
+{
+    // The maintainer's chart: three rows, both size columns filled.
+    VSizeChart chart(Unit::Cm);
+    QVERIFY(chart.AddSize(QStringLiteral("1")));
+    QVERIFY(chart.AddSize(QStringLiteral("2")));
+    QVERIFY(chart.AddRow(QStringLiteral("ll")));
+    QVERIFY(chart.AddRow(QStringLiteral("tw")));
+    QVERIFY(chart.AddRow(QStringLiteral("rl")));
+
+    chart.SetValue(QStringLiteral("ll"), QStringLiteral("1"), 100);
+    chart.SetValue(QStringLiteral("ll"), QStringLiteral("2"), 106);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("1"), 70);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("2"), 74);
+    chart.SetValue(QStringLiteral("rl"), QStringLiteral("1"), 20);
+    chart.SetValue(QStringLiteral("rl"), QStringLiteral("2"), 22);
+
+    // A pattern container carries far more measurement rows than this chart declares.
+    Unit const patternUnit = Unit::Cm;
+    VContainer container(nullptr, &patternUnit, VContainer::UniqueNamespace());
+    for (int i = 0; i < 40; ++i)
+    {
+        container.AddVariable(new VMeasurement(static_cast<quint32>(i + 1),
+                                               QStringLiteral("pattern_only_%1").arg(i), i, i, i, i));
+    }
+
+    // Nothing is missing for either column, even though the container is full of rows the chart never heard of.
+    QCOMPARE(chart.MissingRows(QStringLiteral("1")), QStringList());
+    QCOMPARE(chart.MissingRows(QStringLiteral("2")), QStringList());
+
+    QString error;
+    QVERIFY2(chart.ApplyColumn(&container, QStringLiteral("1"), &error), qUtf8Printable(error));
+    const QSharedPointer<VInternalVariable> first = container.GetVariable<VInternalVariable>(QStringLiteral("ll"));
+    QVERIFY(not first.isNull());
+    const qreal firstLength = static_cast<const VInternalVariable *>(first.data())->GetValue();
+
+    QVERIFY2(chart.ApplyColumn(&container, QStringLiteral("2"), &error), qUtf8Printable(error));
+    const QSharedPointer<VInternalVariable> second = container.GetVariable<VInternalVariable>(QStringLiteral("ll"));
+    QVERIFY(not second.isNull());
+    const qreal secondLength = static_cast<const VInternalVariable *>(second.data())->GetValue();
+
+    // The geometry follows these values, so two sizes of the same pattern differ where the chart does.
+    QCOMPARE(firstLength, 100.0);
+    QCOMPARE(secondLength, 106.0);
+
+    // A measurement the chart does not declare keeps what the pattern stored for it.
+    const QSharedPointer<VInternalVariable> untouched =
+        container.GetVariable<VInternalVariable>(QStringLiteral("pattern_only_7"));
+    QVERIFY(not untouched.isNull());
+    QCOMPARE(static_cast<const VInternalVariable *>(untouched.data())->GetValue(), 7.0);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::MissingRowsNamesAnEmptyCell()
+{
+    VSizeChart chart(Unit::Cm);
+    QVERIFY(chart.AddSize(QStringLiteral("1")));
+    QVERIFY(chart.AddSize(QStringLiteral("2")));
+    QVERIFY(chart.AddRow(QStringLiteral("ll")));
+    QVERIFY(chart.AddRow(QStringLiteral("tw")));
+    QVERIFY(chart.AddRow(QStringLiteral("rl")));
+    QVERIFY(chart.AddRow(QStringLiteral("hip"), QString(), QStringLiteral("tw + 4")));
+
+    chart.SetValue(QStringLiteral("ll"), QStringLiteral("1"), 100);
+    chart.SetValue(QStringLiteral("ll"), QStringLiteral("2"), 106);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("1"), 70);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("2"), 74);
+    chart.SetValue(QStringLiteral("rl"), QStringLiteral("1"), 20);
+    // rl has no value for size 2.
+
+    QCOMPARE(chart.MissingRows(QStringLiteral("1")), QStringList());
+
+    // The hole is reported with the row's own name, and the formula row is not asked for a value.
+    QCOMPARE(chart.MissingRows(QStringLiteral("2")), QStringList({QStringLiteral("rl")}));
+}
+
 //---------------------------------------------------------------------------------------------------------------------
 void TST_VSizeChart::ConverterOpensCurrentVersion()
 {

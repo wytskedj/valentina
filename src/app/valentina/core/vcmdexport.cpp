@@ -197,8 +197,8 @@ auto VCommandLine::Get(const QCoreApplication &app) -> VCommandLinePtr
     instance->parser.process(app);
 
     // fixme: in case of additional options/modes which will need to disable GUI - add it here too
-    instance->isGuiEnabled =
-        not(instance->IsExportEnabled() || instance->IsTestModeEnabled() || instance->IsExportFMEnabled());
+    instance->isGuiEnabled = not(instance->IsExportEnabled() || instance->IsTestModeEnabled() ||
+                                  instance->IsExportFMEnabled() || instance->IsGradedSizeHelperEnabled());
 
     return instance;
 }
@@ -357,6 +357,72 @@ auto VCommandLine::IsTextAsPaths() const -> bool
 auto VCommandLine::IsExportOnlyDetails() const -> bool
 {
     return IsOptionSet(LONG_OPTION_EXPORTONLYDETAILS);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::IsGradedSizeHelperEnabled() const -> bool
+{
+    return IsOptionSet(LONG_OPTION_GRADED_OUT);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::OptGradedOut() const -> QString
+{
+    if (not IsGradedSizeHelperEnabled())
+    {
+        return {};
+    }
+
+    return OptionValue(LONG_OPTION_GRADED_OUT);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::OptGradedSize() const -> QString
+{
+    if (not IsGradedSizeHelperEnabled())
+    {
+        return {};
+    }
+
+    return OptionValue(LONG_OPTION_GRADED_SIZE);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCommandLine::OptGradedAnchors() const -> QHash<quint32, quint32>
+{
+    QHash<quint32, quint32> anchors;
+    if (not IsGradedSizeHelperEnabled())
+    {
+        return anchors;
+    }
+
+    // One pair per graded piece: "pieceId:anchorId", comma separated. Every piece is lined up on a point
+    // of its own, so a single id cannot express the choice.
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    const QStringList entries = OptionValue(LONG_OPTION_GRADED_ANCHOR).split(',', Qt::SkipEmptyParts);
+#else
+    const QStringList entries = OptionValue(LONG_OPTION_GRADED_ANCHOR).split(',', QString::SkipEmptyParts);
+#endif
+
+    for (const QString &entry : entries)
+    {
+        const QStringList pair = entry.split(':');
+        if (pair.size() != 2)
+        {
+            continue;
+        }
+
+        bool pieceOk = false;
+        bool anchorOk = false;
+        const quint32 piece = pair.at(0).trimmed().toUInt(&pieceOk);
+        const quint32 anchor = pair.at(1).trimmed().toUInt(&anchorOk);
+        if (pieceOk && anchorOk && piece != 0 && anchor != 0)
+        {
+            anchors.insert(piece, anchor);
+        }
+    }
+
+    return anchors;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -672,6 +738,19 @@ void VCommandLine::InitCommandLineOptions()
         {LONG_OPTION_EXPORTSUCHDETAILS,
          translate("VCommandLine", "Export only details that match a piece name regex."),
          translate("VCommandLine", "The name regex")},
+
+        {LONG_OPTION_GRADED_OUT,
+         translate("VCommandLine",
+                   "Write the piece outlines of one size chart column as JSON to this file, then exit "
+                   "(graded sizes mode). Needs a pattern that carries a size chart."),
+         translate("VCommandLine", "The output file")},
+        {LONG_OPTION_GRADED_SIZE,
+         translate("VCommandLine", "The size chart column to evaluate in graded sizes mode."),
+         translate("VCommandLine", "The size")},
+        {LONG_OPTION_GRADED_ANCHOR,
+         translate("VCommandLine",
+                   "The anchor point of each graded piece, as pieceId:anchorId pairs, comma separated."),
+         translate("VCommandLine", "The pairs")},
 
         {LONG_OPTION_DIMENSION_A,
          translate("VCommandLine", "Set base for dimension A in the multisize measurements units (export mode)."),
