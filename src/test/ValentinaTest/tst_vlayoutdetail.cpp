@@ -834,6 +834,115 @@ void TST_VLayoutDetail::GradedContoursArePaintedByThePiece() const
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+void TST_VLayoutDetail::EveryPartOfAGradedSizeMovesWithItsAnchor() const
+{
+    auto square = [](qreal left, qreal top, qreal right, qreal bottom) -> QVector<VLayoutPoint>
+    {
+        return {VLayoutPoint(left, top), VLayoutPoint(right, top), VLayoutPoint(right, bottom),
+                VLayoutPoint(left, bottom), VLayoutPoint(left, top)};
+    };
+
+    auto segmentDistance = [](const QPointF &point, const QPointF &a, const QPointF &b) -> qreal
+    {
+        const QPointF ab = b - a;
+        const qreal length2 = QPointF::dotProduct(ab, ab);
+        qreal t = 0;
+        if (length2 > 0)
+        {
+            t = qBound(0.0, QPointF::dotProduct(point - a, ab) / length2, 1.0);
+        }
+        return QLineF(point, a + t * ab).length();
+    };
+
+    // Farthest a point of one polygon is from the other: 0 when the two are the same line, whatever the order.
+    auto polygonDistance = [&segmentDistance](const QPolygonF &from, const QPolygonF &to) -> qreal
+    {
+        qreal worst = 0;
+        for (const QPointF &point : from)
+        {
+            qreal nearest = std::numeric_limits<qreal>::max();
+            for (int i = 0; i < to.size(); ++i)
+            {
+                nearest = qMin(nearest, segmentDistance(point, to.at(i), to.at((i + 1) % to.size())));
+            }
+            worst = qMax(worst, nearest);
+        }
+        return worst;
+    };
+
+    const QPointF ownAnchor(20, 20);
+    const QPointF sizeAnchor(-20, -10);
+    const QPointF shift = ownAnchor - sizeAnchor;
+
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = false;
+    parts.contour = square(20, 20, 120, 120);
+    parts.ownSize = QStringLiteral("1");
+
+    VLayoutGradedContour other;
+    other.size = QStringLiteral("2");
+    other.penStyle = Qt::DashLine;
+    other.ownAnchor = ownAnchor;
+    other.sizeAnchor = sizeAnchor;
+    other.contour = square(-20, -10, 130, 150);
+    other.allowance = square(-25, -15, 135, 155);
+    other.passmarks = {VLayoutPassmark{QVector<QLineF>{QLineF(-20, -10, -20, 40)}, PassmarkLineType::OneLine,
+                                       QLineF(-20, -10, -20, 40)}};
+    other.grainline = QLineF(-20, 70, 130, 70);
+    other.foldline = QLineF(-15, -10, -15, 150);
+
+    QCOMPARE(other.AnchorShift(), shift);
+    QVERIFY2(not shift.isNull(), "this size scores on the test only when the anchors disagree");
+
+    parts.gradedContours = {other};
+    VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+    const QList<QPolygonF> subpaths = piece.GradedContourPath(other, false).toSubpathPolygons();
+    QCOMPARE(subpaths.size(), qsizetype(5)); // seam, allowance, one passmark, grainline, fold line
+
+    auto movedLine = [&shift](const QLineF &line) -> QPolygonF
+    { return QPolygonF({line.p1() + shift, line.p2() + shift}); };
+
+    auto movedContour = [&shift](const QVector<VLayoutPoint> &points) -> QPolygonF
+    {
+        QPolygonF polygon;
+        for (const VLayoutPoint &point : points)
+        {
+            polygon.append(QPointF(point.x(), point.y()) + shift);
+        }
+        return polygon;
+    };
+
+    // Every part this size carries, in the order the layout draws them, each moved by the one shift.
+    QVector<QPair<QString, QPolygonF>> expected;
+    expected.append(qMakePair(QStringLiteral("seam"), movedContour(square(-20, -10, 130, 150))));
+    expected.append(qMakePair(QStringLiteral("allowance"), movedContour(square(-25, -15, 135, 155))));
+    expected.append(qMakePair(QStringLiteral("passmark"), movedLine(QLineF(-20, -10, -20, 40))));
+    expected.append(qMakePair(QStringLiteral("grainline"), movedLine(QLineF(-20, 70, 130, 70))));
+    expected.append(qMakePair(QStringLiteral("fold line"), movedLine(QLineF(-15, -10, -15, 150))));
+
+    const qreal tolerance = ToPixel(0.01, Unit::Mm);
+
+    // The parts of one size are drawn in the order the layout stores them, so each subpath is checked against the
+    // line that size carries in its own frame, moved by the one shift the layout applies.
+    for (qsizetype i = 0; i < expected.size() && i < subpaths.size(); ++i)
+    {
+        const qreal distance = qMax(polygonDistance(expected.at(i).second, subpaths.at(i)),
+                                    polygonDistance(subpaths.at(i), expected.at(i).second));
+        qDebug().noquote() << "graded part" << expected.at(i).first
+                           << "off by" << distance / ToPixel(1, Unit::Mm) << "mm";
+        QVERIFY2(distance <= tolerance,
+                 qPrintable(QStringLiteral("the graded %1 is %2 mm off where the size puts it")
+                                .arg(expected.at(i).first)
+                                .arg(distance / ToPixel(1, Unit::Mm))));
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 // Every size of a piece is lined up on the anchor point the person picked for that piece: the outline of a size
 // may only be bigger, never moved off the piece it belongs to. The size is stored in its own frame, so the whole
 // claim is that the size's anchor ends up on the piece's own anchor - within 0.01 mm, on the sheet's path and on
