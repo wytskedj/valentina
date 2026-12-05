@@ -943,6 +943,127 @@ void TST_VLayoutDetail::EveryPartOfAGradedSizeMovesWithItsAnchor() const
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+// A piece on a sheet is not the piece the helper wrote: Puzzle moves the piece's own lines to the piece's corner and
+// places it with the piece matrix, which is not a move the sizes stored with the piece can see. They have to be
+// carried along, anchors included, or a placed piece draws its extra sizes where the piece used to be - detached
+// from it, however well the size's own frame lines up.
+void TST_VLayoutDetail::GradedSizesRideWithAPlacedPiece() const
+{
+    auto square = [](qreal left, qreal top, qreal right, qreal bottom) -> QVector<VLayoutPoint>
+    {
+        return {VLayoutPoint(left, top), VLayoutPoint(right, top), VLayoutPoint(right, bottom),
+                VLayoutPoint(left, bottom), VLayoutPoint(left, top)};
+    };
+
+    auto distanceToPath = [](const QPointF &point, const QPainterPath &path) -> qreal
+    {
+        qreal best = std::numeric_limits<qreal>::max();
+        for (const QPolygonF &polygon : path.toSubpathPolygons())
+        {
+            for (int i = 0; i < polygon.size(); ++i)
+            {
+                const QPointF a = polygon.at(i);
+                const QPointF b = polygon.at((i + 1) % polygon.size());
+                const QPointF ab = b - a;
+                const qreal length2 = QPointF::dotProduct(ab, ab);
+                qreal t = 0;
+                if (length2 > 0)
+                {
+                    t = qBound(0.0, QPointF::dotProduct(point - a, ab) / length2, 1.0);
+                }
+                best = qMin(best, QLineF(point, a + t * ab).length());
+            }
+        }
+        return best;
+    };
+
+    // The piece as the helper writes it: its own lines in pattern coordinates, far from the origin, the way a
+    // pattern that grew upwards leaves them.
+    const QRectF pieceBounds(30, -728, 2272, 768); // x, y, width, height: a piece 600 by 200 mm
+    const QPointF ownAnchor(30, 40);               // its bottom-left corner, and the point it is graded on
+
+    VLayoutPieceParts parts;
+    parts.name = QStringLiteral("Detail");
+    parts.uuid = QUuid::createUuid();
+    parts.id = 9;
+    parts.gradationId = QStringLiteral("1");
+    parts.seamAllowance = false;
+    parts.contour = square(pieceBounds.left(), pieceBounds.top(), pieceBounds.right(), pieceBounds.bottom());
+    parts.ownSize = QStringLiteral("1");
+
+    VLayoutGradedContour other;
+    other.size = QStringLiteral("2");
+    other.penStyle = Qt::DashLine;
+    other.ownAnchor = ownAnchor;
+    other.sizeAnchor = ownAnchor; // this pattern's anchor is a fixed point, so the size only grows
+    other.contour = square(pieceBounds.left(), pieceBounds.top(), pieceBounds.right() + 26, pieceBounds.bottom());
+    other.grainline = QLineF(pieceBounds.left(), 0, pieceBounds.right(), 0);
+    parts.gradedContours = {other};
+
+    // What Puzzle does to a piece it has just loaded: every line of the piece moves to the piece's own corner, and
+    // the piece is then dropped on the sheet with its matrix alone.
+    QTransform toCorner;
+    toCorner.translate(-pieceBounds.left(), -pieceBounds.top());
+
+    QTransform toSheet;
+    toSheet.translate(900, 700);
+
+    auto placed = [&](bool carryTheSizes) -> VLayoutPiece
+    {
+        VLayoutPiece piece = VLayoutPiece::CreateFromParts(parts);
+
+        QVector<VLayoutPoint> contour = piece.GetContourPoints();
+        for (VLayoutPoint &point : contour)
+        {
+            point = VLayoutPoint(toCorner.map(QPointF(point.x(), point.y())));
+        }
+        piece.SetContourPoints(contour, piece.IsHideMainPath());
+
+        if (carryTheSizes)
+        {
+            piece.TranslateGradedContours(toCorner);
+        }
+
+        piece.SetMatrix(toSheet);
+        return piece;
+    };
+
+    const QPointF anchorOnTheSheet = toSheet.map(toCorner.map(ownAnchor));
+    const qreal tolerance = ToPixel(0.01, Unit::Mm);
+
+    const VLayoutPiece carried = placed(true);
+    const QPainterPath graded = carried.GradedContoursPath(true);
+    const QPainterPath own = carried.MappedContourPath(false, false);
+
+    const qreal gradedOff = distanceToPath(anchorOnTheSheet, graded);
+    const qreal ownOff = distanceToPath(anchorOnTheSheet, own);
+    qDebug().noquote() << "placed piece: graded size off the anchor by" << gradedOff / ToPixel(1, Unit::Mm) << "mm, own"
+                       << "contour off by" << ownOff / ToPixel(1, Unit::Mm) << "mm";
+
+    QVERIFY2(ownOff <= tolerance, "the anchor of the test has to sit on the piece's own contour");
+    QVERIFY2(gradedOff <= tolerance,
+             qPrintable(QStringLiteral("the graded size is %1 mm off the anchor of the piece it is placed with")
+                            .arg(gradedOff / ToPixel(1, Unit::Mm))));
+
+    // Both sizes cover the same area of the sheet, not one area twice.
+    const QRectF ownRect = own.boundingRect();
+    const QRectF gradedRect = graded.boundingRect();
+    const QRectF shared = ownRect.intersected(gradedRect);
+    const qreal ownArea = ownRect.width() * ownRect.height();
+    qDebug().noquote() << "placed piece: own rect" << ownRect << "graded rect" << gradedRect << "shared"
+                       << shared.width() * shared.height() / ownArea << "of the piece";
+    QVERIFY2(shared.width() * shared.height() >= 0.9 * ownArea, "the sizes have to cover the piece, not sit beside it");
+
+    // And the guard: the same piece, placed the same way, without the move, is off by the corner the piece moved
+    // from - which is what a placed piece drew before this was fixed.
+    const VLayoutPiece leftBehind = placed(false);
+    const qreal staleOff = distanceToPath(anchorOnTheSheet, leftBehind.GradedContoursPath(true));
+    qDebug().noquote() << "placed piece: without the move the size is" << staleOff / ToPixel(1, Unit::Mm) << "mm off";
+    QVERIFY2(staleOff > ToPixel(100, Unit::Mm),
+             "the test only proves anything when leaving the move out is visible at sheet scale");
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 // Every size of a piece is lined up on the anchor point the person picked for that piece: the outline of a size
 // may only be bigger, never moved off the piece it belongs to. The size is stored in its own frame, so the whole
 // claim is that the size's anchor ends up on the piece's own anchor - within 0.01 mm, on the sheet's path and on

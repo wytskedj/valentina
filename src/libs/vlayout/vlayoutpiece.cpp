@@ -1723,6 +1723,31 @@ void VLayoutPiece::SetGradedContours(const QVector<VLayoutGradedContour> &contou
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+void VLayoutPiece::TranslateGradedContours(const QTransform &matrix)
+{
+    // A graded size is stored in the frame the piece's own lines were in when the helper wrote it. Anything that
+    // moves those lines without going through the piece matrix - Puzzle's CleanPosition moves them to the piece's
+    // own corner and places the piece with the matrix afterwards - has to move the sizes too, anchors included:
+    // AnchorShift() is a difference of two anchors, so both anchors and every line have to see the same move.
+    for (VLayoutGradedContour &contour : d->m_gradedContours)
+    {
+        contour.ownAnchor = matrix.map(contour.ownAnchor);
+        contour.sizeAnchor = matrix.map(contour.sizeAnchor);
+        contour.contour = MapVector(contour.contour, matrix);
+        contour.allowance = MapVector(contour.allowance, matrix);
+
+        for (VLayoutPassmark &passmark : contour.passmarks)
+        {
+            passmark.lines = MapVector(passmark.lines, matrix);
+            passmark.baseLine = matrix.map(passmark.baseLine);
+        }
+
+        contour.grainline = matrix.map(contour.grainline);
+        contour.foldline = matrix.map(contour.foldline);
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VLayoutPiece::GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath
 {
     // The one place a graded size is moved: this size's lines are stored in its own frame, so the difference

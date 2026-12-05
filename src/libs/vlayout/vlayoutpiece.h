@@ -196,6 +196,7 @@ public:
     auto GetGradedContours() const -> QVector<VLayoutGradedContour>;
     auto GetGradedOwnSize() const -> QString;
     void SetGradedContours(const QVector<VLayoutGradedContour> &contours, const QString &ownSize);
+    void TranslateGradedContours(const QTransform &matrix);
 
     auto GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath;
     auto GradedContoursPath(bool mapped) const -> QPainterPath;
