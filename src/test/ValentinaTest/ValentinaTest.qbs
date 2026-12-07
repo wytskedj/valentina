@@ -195,6 +195,15 @@ VTestApp {
     }
 
     Group {
+        name: "Size chart editor"
+        prefix: "../../app/tape/dialogs/"
+        files: [
+            "dialogsizechart.cpp",
+            "dialogsizechart.h"
+        ]
+    }
+
+    Group {
         name: "Test data"
         files: "share/test_data.qrc"
         fileTags: "ebr.external_qrc"

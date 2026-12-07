@@ -38,8 +38,12 @@
 #include "../vpatterndb/variables/vmeasurement.h"
 #include "../vpatterndb/vcontainer.h"
 
+#include "../../app/tape/dialogs/dialogsizechart.h"
+
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QSharedPointer>
+#include <QTableWidget>
 #include <QTemporaryFile>
 #include <QtTest>
 
@@ -80,6 +84,77 @@ auto LoadChart(const QString &fileName) -> QSharedPointer<VSizeChart>
     auto chart = QSharedPointer<VSizeChart>::create();
     chart->setXMLContent(fileName);
     return chart;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The three fixed columns of the editor come before the size columns.
+constexpr int ColFirstSize = 3;
+
+//---------------------------------------------------------------------------------------------------------------------
+auto TableOf(const DialogSizeChart &dialog) -> QTableWidget *
+{
+    return dialog.findChild<QTableWidget *>();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto RowOf(const QTableWidget *table, const QString &rowName) -> int
+{
+    for (int row = 0; row < table->rowCount(); ++row)
+    {
+        const QTableWidgetItem *item = table->item(row, 0);
+        if (item != nullptr && item->text() == rowName)
+        {
+            return row;
+        }
+    }
+    return -1;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto ColumnOfSize(const QTableWidget *table, const QString &size) -> int
+{
+    for (int column = ColFirstSize; column < table->columnCount(); ++column)
+    {
+        const QTableWidgetItem *item = table->horizontalHeaderItem(column);
+        if (item != nullptr && item->text() == size)
+        {
+            return column;
+        }
+    }
+    return -1;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto CellText(const QTableWidget *table, int row, int column) -> QString
+{
+    const QTableWidgetItem *item = table->item(row, column);
+    return item == nullptr ? QStringLiteral("<no cell>") : item->text();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto CellFont(const QTableWidget *table, int row, int column) -> QFont
+{
+    const QTableWidgetItem *item = table->item(row, column);
+    return item == nullptr ? QFont() : item->font();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto CellTooltip(const QTableWidget *table, int row, int column) -> QString
+{
+    const QTableWidgetItem *item = table->item(row, column);
+    return item == nullptr ? QString() : item->toolTip();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// Two sizes whose tu row is half the tw row, typed as a formula and never stored.
+void FillHalfWidthChart(VSizeChart &chart)
+{
+    chart.AddSize(QStringLiteral("32"));
+    chart.AddSize(QStringLiteral("34"));
+    chart.AddRow(QStringLiteral("tw"), QStringLiteral("Width"));
+    chart.AddRow(QStringLiteral("tu"), QStringLiteral("Width, half"), QStringLiteral("tw / 2"));
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("32"), 59.5);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("34"), 63.5);
 }
 } // namespace
 
@@ -421,4 +496,176 @@ void TST_VSizeChart::ConverterOpensCurrentVersion()
     QCOMPARE(chart->Sizes(), QStringList({QStringLiteral("M")}));
     QCOMPARE(chart->RowNames(), QStringList({QStringLiteral("bust")}));
     QCOMPARE(chart->Value(QStringLiteral("bust"), QStringLiteral("M")), 90.0);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The bug: a row with a formula drew an empty cell for every size, because FillTable only ever read stored values.
+void TST_VSizeChart::FormulaRowShowsComputedCells()
+{
+    VSizeChart chart(Unit::Cm);
+    FillHalfWidthChart(chart);
+    const QString fileName = SaveChart(&chart);
+    QVERIFY2(not fileName.isEmpty(), "The chart could not be saved.");
+
+    DialogSizeChart dialog(fileName);
+    QTableWidget *table = TableOf(dialog);
+    QVERIFY(table != nullptr);
+
+    const int tu = RowOf(table, QStringLiteral("tu"));
+    QVERIFY2(tu >= 0, "The tu row is missing from the table.");
+
+    const int col32 = ColumnOfSize(table, QStringLiteral("32"));
+    const int col34 = ColumnOfSize(table, QStringLiteral("34"));
+    QVERIFY(col32 >= 0);
+    QVERIFY(col34 >= 0);
+
+    QCOMPARE(CellText(table, tu, col32), QStringLiteral("29.75"));
+    QCOMPARE(CellText(table, tu, col34), QStringLiteral("31.75"));
+
+    // Italic, and the formula rides along so the number can be explained without leaving the editor.
+    QVERIFY(CellFont(table, tu, col32).italic());
+    QVERIFY(CellTooltip(table, tu, col32).contains(QStringLiteral("tw / 2")));
+
+    // A stored value row stays a plain, typed cell.
+    const int tw = RowOf(table, QStringLiteral("tw"));
+    QVERIFY(tw >= 0);
+    QVERIFY(not CellFont(table, tw, col32).italic());
+    QCOMPARE(CellText(table, tw, col32), QStringLiteral("59.5"));
+
+    // Nothing was written into the chart: the number is the formula's, every time it is shown.
+    QVERIFY(not chart.HasValue(QStringLiteral("tu"), QStringLiteral("32")));
+    QVERIFY(not chart.HasValue(QStringLiteral("tu"), QStringLiteral("34")));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::EditingOneSizeRefreshesOnlyThatColumn()
+{
+    VSizeChart chart(Unit::Cm);
+    FillHalfWidthChart(chart);
+    const QString fileName = SaveChart(&chart);
+    QVERIFY2(not fileName.isEmpty(), "The chart could not be saved.");
+
+    DialogSizeChart dialog(fileName);
+    QTableWidget *table = TableOf(dialog);
+    QVERIFY(table != nullptr);
+
+    const int tw = RowOf(table, QStringLiteral("tw"));
+    const int tu = RowOf(table, QStringLiteral("tu"));
+    QVERIFY(tw >= 0);
+    QVERIFY(tu >= 0);
+
+    const int col32 = ColumnOfSize(table, QStringLiteral("32"));
+    const int col34 = ColumnOfSize(table, QStringLiteral("34"));
+    QVERIFY(col32 >= 0);
+    QVERIFY(col34 >= 0);
+
+    // A person walks down the column and types a new value; the cell they are on has to keep both its text and its
+    // place, and only that size's formula cells may change.
+    table->setCurrentCell(tw, col32);
+    QTableWidgetItem *typed = table->item(tw, col32);
+    QVERIFY(typed != nullptr);
+    typed->setText(QStringLiteral("60.25"));
+
+    QCOMPARE(table->currentRow(), tw);
+    QCOMPARE(table->currentColumn(), col32);
+    QCOMPARE(CellText(table, tw, col32), QStringLiteral("60.25"));
+
+    QCOMPARE(CellText(table, tu, col32), QStringLiteral("30.125"));
+    // The other column did not move: its size did not change.
+    QCOMPARE(CellText(table, tu, col34), QStringLiteral("31.75"));
+    QCOMPARE(CellText(table, tw, col34), QStringLiteral("63.5"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::CycleMarksTheCellsAndRefusesTyping()
+{
+    VSizeChart chart(Unit::Cm);
+    QVERIFY(chart.AddSize(QStringLiteral("32")));
+    QVERIFY(chart.AddRow(QStringLiteral("a"), QString(), QStringLiteral("b + 1")));
+    QVERIFY(chart.AddRow(QStringLiteral("b"), QString(), QStringLiteral("a + 1")));
+
+    const QString fileName = SaveChart(&chart);
+    QVERIFY2(not fileName.isEmpty(), "The chart could not be saved.");
+
+    QElapsedTimer timer;
+    timer.start();
+
+    DialogSizeChart dialog(fileName); // must not spin on the cycle
+    QVERIFY(timer.elapsed() < 5000);
+
+    QTableWidget *table = TableOf(dialog);
+    QVERIFY(table != nullptr);
+
+    const int a = RowOf(table, QStringLiteral("a"));
+    const int b = RowOf(table, QStringLiteral("b"));
+    const int col32 = ColumnOfSize(table, QStringLiteral("32"));
+    QVERIFY(a >= 0);
+    QVERIFY(b >= 0);
+    QVERIFY(col32 >= 0);
+
+    // A short marker in the cell, the reason in the tooltip.
+    QCOMPARE(CellText(table, a, col32), QStringLiteral("?"));
+    QCOMPARE(CellText(table, b, col32), QStringLiteral("?"));
+    QVERIFY2(not CellTooltip(table, a, col32).isEmpty(), "The reason a size cannot be computed has to be shown.");
+
+    // A computed cell takes no typed value, and the flag refuses the editor rather than the handler refusing the text.
+    QTableWidgetItem *cell = table->item(a, col32);
+    QVERIFY(cell != nullptr);
+    QVERIFY2(not (cell->flags() & Qt::ItemIsEditable), "A computed cell has to refuse editing.");
+
+    cell->setText(QStringLiteral("5"));
+    QCOMPARE(CellText(table, a, col32), QStringLiteral("?"));
+    QVERIFY(not chart.HasValue(QStringLiteral("a"), QStringLiteral("32")));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The report that started this: the tu row of "maattabel rok.vszc" holds a formula, and for size 32 it has to show a
+// number instead of an empty cell.
+void TST_VSizeChart::MaintainersChartShowsTheFormulaResult()
+{
+    // The same chart, built here so the check does not depend on one machine's Documents folder.
+    VSizeChart chart(Unit::Cm);
+    QVERIFY(chart.AddSize(QStringLiteral("32")));
+    QVERIFY(chart.AddRow(QStringLiteral("rl"), QStringLiteral("Ruglengte")));
+    QVERIFY(chart.AddRow(QStringLiteral("tw"), QStringLiteral("Taillewijdte")));
+    QVERIFY(chart.AddRow(QStringLiteral("hw"), QStringLiteral("Heupwijdte")));
+    QVERIFY(chart.AddRow(QStringLiteral("hh"), QStringLiteral("Heuphoogte")));
+    QVERIFY(chart.AddRow(QStringLiteral("tu"), QStringLiteral("tailleuitname"), QStringLiteral("(hh-tw)/2")));
+    chart.SetValue(QStringLiteral("rl"), QStringLiteral("32"), 50);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("32"), 59.5);
+    chart.SetValue(QStringLiteral("hw"), QStringLiteral("32"), 84);
+    chart.SetValue(QStringLiteral("hh"), QStringLiteral("32"), 19);
+
+    const QString fileName = SaveChart(&chart);
+    QVERIFY2(not fileName.isEmpty(), "The chart could not be saved.");
+
+    DialogSizeChart dialog(fileName);
+    QTableWidget *table = TableOf(dialog);
+    QVERIFY(table != nullptr);
+
+    const int tu = RowOf(table, QStringLiteral("tu"));
+    const int col32 = ColumnOfSize(table, QStringLiteral("32"));
+    QVERIFY(tu >= 0);
+    QVERIFY(col32 >= 0);
+    QCOMPARE(CellText(table, tu, col32), QStringLiteral("-20.25"));
+
+    // The person's own file, when this machine has it, has to read the same number.
+    const QString theirs = QStringLiteral("C:/Users/Wytske/Documents/Valentina/Basismaten/maattabel rok.vszc");
+    if (not QFileInfo::exists(theirs))
+    {
+        return;
+    }
+
+    DialogSizeChart real(theirs);
+    QTableWidget *realTable = TableOf(real);
+    QVERIFY(realTable != nullptr);
+
+    const int realTu = RowOf(realTable, QStringLiteral("tu"));
+    const int realCol = ColumnOfSize(realTable, QStringLiteral("32"));
+    QVERIFY2(realTu >= 0, "The person's chart has no tu row.");
+    QVERIFY2(realCol >= 0, "The person's chart has no size 32 column.");
+    // The file on disk still holds tu = (hw - tw) / 2, so size 32 is (84 - 59.5) / 2. The (hh - tw) / 2 the report
+    // describes is the synthetic chart just above, and it gives -20.25; the editor shows whichever formula is stored.
+    qInfo("maattabel rok.vszc, row tu, size 32: %s", qUtf8Printable(CellText(realTable, realTu, realCol)));
+    QCOMPARE(CellText(realTable, realTu, realCol), QStringLiteral("12.25"));
 }

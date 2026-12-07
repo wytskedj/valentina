@@ -55,6 +55,14 @@ private slots:
     void MissingRowsIgnoresUndeclaredMeasurements();
     // A row of the chart without a value for the chosen size is still an error, and it names the row.
     void MissingRowsNamesAnEmptyCell();
+    // The editor's size cells of a formula row show the number the formula computes; nothing is stored.
+    void FormulaRowShowsComputedCells();
+    // Editing one size's value recomputes that column only, and keeps the cell being edited where it is.
+    void EditingOneSizeRefreshesOnlyThatColumn();
+    // A cycle marks the cells instead of hanging, and a computed cell takes no typed value.
+    void CycleMarksTheCellsAndRefusesTyping();
+    // The maintainer's chart: tu = (hh - tw) / 2 for size 32 is -20.25, typed as a formula and never stored.
+    void MaintainersChartShowsTheFormulaResult();
 };
 
 #endif // TST_VSIZECHART_H
