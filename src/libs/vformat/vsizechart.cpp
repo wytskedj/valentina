@@ -699,7 +699,8 @@ auto VSizeChart::Evaluate(const QString &size, QString *error) const -> QMap<QSt
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VSizeChart::ApplyColumn(VContainer *data, const QString &size, QString *error) const -> bool
+auto VSizeChart::ApplyColumn(VContainer *data, const QString &size, QString *error,
+                             const QHash<QString, QString> &names) const -> bool
 {
     if (data == nullptr)
     {
@@ -733,12 +734,21 @@ auto VSizeChart::ApplyColumn(VContainer *data, const QString &size, QString *err
     {
         const qreal value = UnitConvertor(it.value(), Units(), patternUnit);
 
+        // A pattern whose measurement is named after a custom one writes `@hw` in its formulas while the chart's
+        // row is `hw`: the '@' marks the person's own name for the measurement, not a second measurement, so the
+        // value has to land where the formulas look for it.
+        const QString variable = names.value(it.key(), it.key());
+
         // Switching the chosen column must replace the old values, not leave them next to the new ones.
         data->RemoveVariable(it.key());
+        if (variable != it.key())
+        {
+            data->RemoveVariable(variable);
+        }
 
         auto measurement = QSharedPointer<VMeasurement>::create(data,
                                                                index,
-                                                               it.key(),
+                                                               variable,
                                                                value,
                                                                Formula(it.key()),
                                                                true);

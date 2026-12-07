@@ -943,6 +943,31 @@ auto VAbstractPattern::RecordSizeChart(const QString &path, const QString &colum
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::SizeChartVariableNames(const QStringList &rows) const -> QHash<QString, QString>
+{
+    QHash<QString, QString> names;
+    if (rows.isEmpty())
+    {
+        return names;
+    }
+
+    const QStringList used = ListMeasurements();
+    names.reserve(rows.size());
+    for (const QString &row : rows)
+    {
+        if (row.isEmpty())
+        {
+            continue;
+        }
+
+        const QString custom = CustomMSign + row;
+        names.insert(row, used.contains(custom) ? custom : row);
+    }
+
+    return names;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VAbstractPattern::PieceGradedSizes(quint32 pieceId) const -> QStringList
 {
     return m_gradedPieceSizes.value(pieceId);

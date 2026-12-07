@@ -197,6 +197,15 @@ public:
     auto RecordSizeChart(const QString &path, const QString &column) -> bool;
 
     /**
+     * @brief SizeChartVariableNames names the container variable that receives each chart row.
+     *
+     * A measurement the person created themselves is written `@hw`, and the formulas of the pattern call it that,
+     * while a chart row cannot carry the '@'. The row and the custom measurement are one measurement, so the value
+     * belongs under the name the formulas use. Rows the pattern does not call a custom name for keep their own name.
+     */
+    auto SizeChartVariableNames(const QStringList &rows) const -> QHash<QString, QString>;
+
+    /**
      * @brief PieceGradedSizes the size chart columns this piece is graded in, space separated.
      *
      * The columns are stored on the piece element, because every piece is lined up on a point of its own.

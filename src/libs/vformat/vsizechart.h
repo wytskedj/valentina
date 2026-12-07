@@ -99,8 +99,11 @@ public:
     auto Evaluate(const QString &size, QString *error = nullptr) const -> QMap<QString, qreal>;
 
     /** Puts one evaluated column into a pattern's container as ordinary measurements, converting
-     * the chart's unit to the pattern unit. */
-    auto ApplyColumn(VContainer *data, const QString &size, QString *error = nullptr) const -> bool;
+     * the chart's unit to the pattern unit. @p names maps a row name to the container variable that receives it,
+     * for a pattern whose formulas name the measurement differently; a row missing from the map lands under its
+     * own name. */
+    auto ApplyColumn(VContainer *data, const QString &size, QString *error = nullptr,
+                     const QHash<QString, QString> &names = {}) const -> bool;
 
     static auto IsValidRowName(const QString &name) -> bool;
 

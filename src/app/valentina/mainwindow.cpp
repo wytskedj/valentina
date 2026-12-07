@@ -2565,7 +2565,9 @@ auto MainWindow::ApplySizeChart(const QString &chartPath, const QString &column,
 
     pattern->ClearVariables({VarType::Measurement, VarType::MeasurementSeparator});
 
-    if (not chart->ApplyColumn(pattern, chosen, error))
+    // A pattern that calls its measurements `@hw` takes the chart's `hw`: the chart row cannot carry the '@' of a
+    // custom name, and the two are the same measurement.
+    if (not chart->ApplyColumn(pattern, chosen, error, doc->SizeChartVariableNames(chart->RowNames())))
     {
         return false;
     }
@@ -2615,9 +2617,8 @@ void MainWindow::LoadSizeChart()
         return;
     }
 
-    if (not chart->ApplyColumn(pattern, column, &error))
+    if (not ApplySizeChart(chartPath, column, &error))
     {
-        pattern->ClearVariables({VarType::Measurement, VarType::MeasurementSeparator});
         qCCritical(vMainWindow, "%s", qUtf8Printable(error));
         QMessageBox::critical(this, tr("Size chart"), error);
         return;

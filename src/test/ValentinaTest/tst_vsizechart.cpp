@@ -334,6 +334,34 @@ void TST_VSizeChart::ApplyColumnConvertsUnits()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::ApplyColumnUsesTheNameThePatternAsks()
+{
+    VSizeChart chart(Unit::Cm);
+
+    QVERIFY(chart.AddSize(QStringLiteral("M")));
+    QVERIFY(chart.AddRow(QStringLiteral("hw")));
+    QVERIFY(chart.AddRow(QStringLiteral("tw")));
+    chart.SetValue(QStringLiteral("hw"), QStringLiteral("M"), 84);
+    chart.SetValue(QStringLiteral("tw"), QStringLiteral("M"), 59.5);
+
+    Unit const patternUnit = Unit::Mm;
+    VContainer container(nullptr, &patternUnit, VContainer::UniqueNamespace());
+
+    // The pattern writes `@hw` in its formulas: a custom measurement, and a chart row cannot carry the '@'.
+    QHash<QString, QString> names;
+    names.insert(QStringLiteral("hw"), QStringLiteral("@hw"));
+
+    QString error;
+    QVERIFY2(chart.ApplyColumn(&container, QStringLiteral("M"), &error, names), qUtf8Printable(error));
+
+    Calculator calculator;
+    QCOMPARE(calculator.EvalFormula(container.DataVariables(), QStringLiteral("@hw")), 840.0);
+    // A row the map does not rename keeps its own name, and the renamed one leaves nothing behind.
+    QCOMPARE(calculator.EvalFormula(container.DataVariables(), QStringLiteral("tw")), 595.0);
+    QVERIFY(container.DataVariables()->find(QStringLiteral("hw")) == nullptr);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 void TST_VSizeChart::FormulaResolvesInPatternContainer()
 {
     VSizeChart chart(Unit::Cm);

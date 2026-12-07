@@ -48,6 +48,8 @@ private slots:
     void ApplyColumnConvertsUnits();
     // A pattern formula has to resolve against the values a chosen column put in the container
     void FormulaResolvesInPatternContainer();
+    // A pattern that calls a measurement `@hw` takes the chart's row `hw`, under the name it uses
+    void ApplyColumnUsesTheNameThePatternAsks();
     // Opening through the converter is the GUI path; a current-version file has to pass it
     void ConverterOpensCurrentVersion();
     void MeasurementFilesStillOpen();

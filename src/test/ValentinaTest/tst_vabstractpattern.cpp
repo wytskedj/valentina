@@ -31,7 +31,9 @@
 #include "../ifc/xml/vdomdocument.h"
 #include "../ifc/xml/vpatternconverter.h"
 #include "../ifc/xml/vpatterngraph.h"
+#include "../ifc/xml/vvitconverter.h"
 #include "../ifc/xml/vsizechartconverter.h"
+#include "../vformat/vmeasurements.h"
 #include "../vgeometry/varc.h"
 #include "../vgeometry/vpointf.h"
 #include "../vgeometry/vspline.h"
@@ -46,6 +48,7 @@
 #include "../vpatterndb/vpiece.h"
 #include "../vpatterndb/vpiecenode.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolendline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
 #include "../vtools/undocommands/renameobject.h"
 
@@ -735,6 +738,127 @@ void TST_VAbstractPattern::ChartOnAnOldFormatPatternIsSavedWithIt()
     QCOMPARE(eval(u"hw"_s), 84.);
     QCOMPARE(eval(u"tu"_s), 12.25);
     QCOMPARE(eval(u"hw-tw"_s), 24.5);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The pattern behind this change names its own measurements `@hw` in its formulas, and a chart row cannot carry the
+// '@'. The row therefore has to land under the name the formulas use, or the chart changes nothing.
+void TST_VAbstractPattern::TheChartFeedsTheCustomMeasurementsThePatternNames()
+{
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString source = documents + u"/Valentina/test nieuwe versie/rok testversie.val"_s;
+    const QString chartFile = documents + u"/Valentina/Basismaten/maattabel rok.vszc"_s;
+
+    if (not QFileInfo::exists(source) || not QFileInfo::exists(chartFile))
+    {
+        QSKIP("this machine does not hold the pattern the report came from");
+    }
+
+    // Work on a copy: converting a pattern leaves a reserve file next to it.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString patternFile = dir.filePath(u"rok testversie.val"_s);
+    QVERIFY(QFile::copy(source, patternFile));
+
+    VPatternConverter converter(patternFile);
+    const QString converted = converter.Convert();
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    VSizeChartConverter chartConverter(chartFile);
+    VSizeChart chart(Unit::Cm);
+    chart.setXMLContent(chartConverter.Convert());
+    QVERIFY2(chart.Sizes().contains(u"32"_s), qUtf8Printable(chart.Sizes().join(u", "_s)));
+
+    // The pattern writes `@hw` and `@rl` in its formulas, while the chart rows are `hw` and `rl`: the value has to go
+    // where the formulas look for it, not next to it under a name nothing reads.
+    const QHash<QString, QString> names = doc.SizeChartVariableNames(chart.RowNames());
+    QCOMPARE(names.value(u"hw"_s), u"@hw"_s);
+    QCOMPARE(names.value(u"rl"_s), u"@rl"_s);
+
+    // The pattern measures in millimetres, the chart in centimetres.
+    VAbstractValApplication::VApp()->SetPatternUnits(Unit::Mm);
+    Unit const unit = Unit::Mm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    QString error;
+    QVERIFY2(chart.ApplyColumn(&data, u"32"_s, &error, names), qUtf8Printable(error));
+
+    // qmuParser caches the variable pointers of one instance, so every formula gets its own calculator.
+    const auto eval = [&data](const QString &formula)
+    {
+        Calculator calculator;
+        return calculator.EvalFormula(data.DataVariables(), formula);
+    };
+
+    // 84 cm of the chart is 840 mm of the pattern, under the name the pattern uses.
+    QCOMPARE(eval(u"@hw"_s), 840.);
+
+    // A row the pattern does not name itself keeps its own name.
+    QCOMPARE(eval(u"tw"_s), 595.);
+
+    // The geometry the pattern describes: a base point, A1 below it by @hh, and A3 beside A1 by a length the pattern
+    // writes for itself, (0.5* @hw)+10.
+    QFile convertedFile(converted);
+    QVERIFY(convertedFile.open(QIODevice::ReadOnly));
+    const QString text = QString::fromUtf8(convertedFile.readAll());
+    convertedFile.close();
+
+    const auto pointElement = [&text](const QString &id)
+    {
+        return QRegularExpression(u"<point [^>]*id=\""_s + id + u"\"[^>]*>"_s).match(text);
+    };
+    const auto attribute = [](const QString &element, const QString &name)
+    {
+        return QRegularExpression(name + u"=\"([^\"]*)\""_s).match(element).captured(1);
+    };
+
+    const QRegularExpressionMatch a = pointElement(u"1"_s);
+    QVERIFY2(a.hasMatch(), qUtf8Printable(text.section(u"<draw>"_s, 1, 1).left(400)));
+    const qreal ax = QLocale::c().toDouble(attribute(a.captured(0), u"x"_s));
+    const qreal ay = QLocale::c().toDouble(attribute(a.captured(0), u"y"_s));
+    data.AddGObject(QSharedPointer<VGObject>(new VPointF(ax, ay, u"A"_s, 1)));
+    doc.PatternGraph()->AddVertex(1, VNodeType::TOOL, NULL_ID);
+
+    VToolEndLineInitData a1Init;
+    a1Init.id = 2;
+    a1Init.name = u"A1"_s;
+    a1Init.formulaLength = attribute(pointElement(u"2"_s).captured(0), u"length"_s);
+    a1Init.formulaAngle = attribute(pointElement(u"2"_s).captured(0), u"angle"_s);
+    a1Init.basePointId = 1;
+    a1Init.data = &data;
+    a1Init.doc = &doc;
+    a1Init.parse = Document::FullLiteParse;
+    a1Init.typeCreation = Source::FromFile;
+    QVERIFY2(VToolEndLine::Create(a1Init) == nullptr, "a parse-time creation only fills the container");
+
+    const QRegularExpressionMatch a3 = pointElement(u"4"_s);
+    QVERIFY2(a3.hasMatch(), qUtf8Printable(text.section(u"<draw>"_s, 1, 1).left(400)));
+    QCOMPARE(attribute(a3.captured(0), u"length"_s), u"(0.5* @hw)+10"_s);
+
+    VToolEndLineInitData a3Init;
+    a3Init.id = 4;
+    a3Init.name = u"A3"_s;
+    a3Init.formulaLength = attribute(a3.captured(0), u"length"_s);
+    a3Init.formulaAngle = attribute(a3.captured(0), u"angle"_s);
+    a3Init.basePointId = 2;
+    a3Init.data = &data;
+    a3Init.doc = &doc;
+    a3Init.parse = Document::FullLiteParse;
+    a3Init.typeCreation = Source::FromFile;
+    QVERIFY2(VToolEndLine::Create(a3Init) == nullptr, "a parse-time creation only fills the container");
+
+    const QSharedPointer<VPointF> a1Point = VAbstractPattern::GeometricPoint(&data, 2);
+    const QSharedPointer<VPointF> a3Point = VAbstractPattern::GeometricPoint(&data, 4);
+    QVERIFY2(not a1Point.isNull(), "A1 is not in the container");
+    QVERIFY2(not a3Point.isNull(), "A3 was not created");
+
+    // The container holds pixels; the pattern measures in millimetres.
+    const qreal distance = VAbstractValApplication::VApp()->fromPixel(
+        QLineF(a1Point->toQPointF(), a3Point->toQPointF()).length());
+    qInfo("A1 to A3 after the chart: %.3f mm", distance);
+    QCOMPARE(distance, 430.);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
