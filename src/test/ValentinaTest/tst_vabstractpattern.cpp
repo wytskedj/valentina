@@ -867,12 +867,35 @@ void TST_VAbstractPattern::TheChartFeedsTheCustomMeasurementsThePatternNames()
 void TST_VAbstractPattern::TheMaintainersOldPatternTakesTheChart()
 {
     const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    const QString source = documents + u"/Valentina/test nieuwe versie/rok testversie.val"_s;
+    const QString folder = documents + u"/Valentina/test nieuwe versie/"_s;
     const QString chartFile = documents + u"/Valentina/Basismaten/maattabel rok.vszc"_s;
 
-    if (not QFileInfo::exists(source) || not QFileInfo::exists(chartFile))
+    // The person saved the pattern in the current format once the chart reached it, so the file itself is no longer
+    // the 0.9.6 one the report was about. The editor keeps the version it replaced beside it, and that copy still
+    // holds the old format this test exists to prove.
+    const QStringList candidates = {folder + u"rok testversie.val"_s,
+                                    folder + u"rok testversie(v0.9.6).val.bak"_s};
+
+    QString source;
+    for (const QString &candidate : candidates)
     {
-        QSKIP("this machine does not hold the pattern the report came from");
+        if (not QFileInfo::exists(candidate))
+        {
+            continue;
+        }
+
+        QFile file(candidate);
+        if (file.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(file.read(4096)).contains(u"<version>%1</version>"_s.arg(u"0.9.6"_s)))
+        {
+            source = candidate;
+            break;
+        }
+    }
+
+    if (source.isEmpty() || not QFileInfo::exists(chartFile))
+    {
+        QSKIP("this machine does not hold the old pattern the report came from");
     }
 
     // Work on a copy: converting a pattern leaves a reserve file next to it.

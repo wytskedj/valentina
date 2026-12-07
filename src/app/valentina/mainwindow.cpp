@@ -2895,8 +2895,19 @@ auto MainWindow::GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, boo
     }
     legend->SetEntries(entries);
 
-    // The legend keeps its pixel size whatever the zoom is, so it only needs a corner of the stack to sit on.
-    legend->setPos(overlay->boundingRect().topLeft() + QPointF(40, 40));
+    // The legend explains the outlines, so it stands beside them: over the piece it hides the very lines its rows
+    // name. It keeps its pixel size whatever the zoom is, and it is a child of the stack, so a position here travels
+    // with the piece.
+    QRectF pieceRect = overlay->boundingRect();
+    if (owner != nullptr)
+    { // The piece draws its own outline outside the stack, so the legend has to clear that too.
+        pieceRect = pieceRect.united(overlay->mapRectFromItem(owner, owner->boundingRect()));
+    }
+
+    // The scene's own rect is where the view can go without scrolling past it, and a piece filling that rect leaves
+    // no room: then the legend stops at the edge, as far out as there is space for.
+    PlaceGradedLegendBeside(legend, overlay->boundingRect(), pieceRect,
+                            overlay->mapRectFromScene(m_sceneDetails->sceneRect()));
     legend->setVisible(true);
     overlay->setVisible(true);
 

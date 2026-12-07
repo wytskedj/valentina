@@ -49,6 +49,10 @@ private slots:
     void CurrentSizeAloneDrawsNothing();
     // A size draws with the dash the legend gives it: the helper's own order, own size included.
     void StylesFollowTheHelperOrder();
+    // The legend explains the outlines, so it stands beside the piece and never on it, and it travels with the piece.
+    void LegendSitsBesideThePiece();
+    // A scene smaller than the legend still gets it as far out as the scene allows, not centred on the piece.
+    void LegendStaysOutOfASceneTooSmallForIt();
 };
 
 #endif // TST_VGRADEDSIZESOVERLAY_H

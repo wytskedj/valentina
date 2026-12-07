@@ -29,6 +29,8 @@
 
 #include "vgradedsizesoverlay.h"
 
+#include "../vmisc/def.h"
+
 #include <QFont>
 #include <QGraphicsScene>
 #include <QPainter>
@@ -38,6 +40,7 @@
 #include <QPolygonF>
 #include <QStyleOptionGraphicsItem>
 
+#include <limits>
 #include <utility>
 
 namespace
@@ -327,6 +330,94 @@ VGradedSizesLegend::VGradedSizesLegend(QGraphicsItem *parent)
     setZValue(VGradedSizesOverlay::overlayZValue + 1);
     setAcceptedMouseButtons(Qt::NoButton);
     setFlag(QGraphicsItem::ItemIgnoresTransformations, true);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VGradedSizesLegend::PlaceBeside(const QRectF &obstacle, const QRectF &limits) -> Qt::Edge
+{
+    struct SidePlacement
+    {
+        Qt::Edge side{Qt::RightEdge};
+        QRectF rect{};
+    };
+
+    const QSizeF size = boundingRect().size();
+    const qreal halfWidth = size.width() / 2.;
+    // A side is free when the legend fits there whole and touches nothing: right, left, below and above, in that
+    // order, so a legend keeps to the right of the piece whenever the scene has room for it.
+    QVector<SidePlacement> const sides = {
+        {Qt::RightEdge,
+         QRectF(QPointF(obstacle.right() + legendClearance, obstacle.top()), size)},
+        {Qt::LeftEdge,
+         QRectF(QPointF(obstacle.left() - legendClearance - size.width(), obstacle.top()), size)},
+        {Qt::BottomEdge,
+         QRectF(QPointF(obstacle.center().x() - halfWidth, obstacle.bottom() + legendClearance), size)},
+        {Qt::TopEdge,
+         QRectF(QPointF(obstacle.center().x() - halfWidth, obstacle.top() - legendClearance - size.height()), size)}};
+
+    const bool bounded = limits.isValid() && not limits.isEmpty();
+    for (const SidePlacement &candidate : sides)
+    {
+        const bool fits = not bounded || limits.contains(candidate.rect);
+        if (fits && not candidate.rect.intersects(obstacle))
+        {
+            setPos(candidate.rect.topLeft());
+            return candidate.side;
+        }
+    }
+
+    // No side is free: the scene is smaller than the legend. Stay as far out as the scene allows, which still keeps
+    // the piece readable, instead of landing on the middle of it.
+    qreal bestDistance = std::numeric_limits<qreal>::lowest();
+    SidePlacement best = sides.constFirst();
+    for (const SidePlacement &candidate : sides)
+    {
+        QRectF placed = candidate.rect;
+        if (bounded)
+        {
+            placed.moveLeft(qBound(limits.left(), placed.left(), qMax(limits.left(), limits.right() - size.width())));
+            placed.moveTop(qBound(limits.top(), placed.top(), qMax(limits.top(), limits.bottom() - size.height())));
+        }
+
+        // Only the axis of the side counts: a clamped legend may reach past the obstacle on the other axis while
+        // still lying on top of it.
+        qreal distance = 0;
+        switch (candidate.side)
+        {
+            case Qt::RightEdge:
+                distance = placed.left() - obstacle.right();
+                break;
+            case Qt::LeftEdge:
+                distance = obstacle.left() - placed.right();
+                break;
+            case Qt::BottomEdge:
+                distance = placed.top() - obstacle.bottom();
+                break;
+            default:
+                distance = obstacle.top() - placed.bottom();
+                break;
+        }
+
+        if (distance > bestDistance)
+        {
+            bestDistance = distance;
+            best = {candidate.side, placed};
+        }
+    }
+
+    setPos(best.rect.topLeft());
+    return best.side;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto PlaceGradedLegendBeside(VGradedSizesLegend *legend, const QRectF &overlayRect, const QRectF &pieceRect,
+                             const QRectF &limits) -> Qt::Edge
+{
+
+    // The stack alone is only the graded lines; the piece draws most of what the person sees, so the legend has to
+    // clear both or it covers one of them.
+    const QRectF obstacle = overlayRect.united(pieceRect);
+    return legend->PlaceBeside(obstacle, limits);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

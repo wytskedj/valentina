@@ -122,6 +122,19 @@ public:
 
     void SetEntries(const QVector<Entry> &entries);
 
+    /**
+     * @brief PlaceBeside moves the legend out of @p obstacle, at least legendClearance away from it, and keeps it
+     * inside @p limits when that leaves a side free. Right, left, below and above are tried in that order and the
+     * side taken is returned. A scene where no side is free gets the side that ends up furthest from the obstacle,
+     * so the legend is not dropped on the middle of the piece it explains.
+     * @p obstacle and @p limits are in the coordinates of the legend's parent, which is also the space its position
+     * lives in.
+     */
+    auto PlaceBeside(const QRectF &obstacle, const QRectF &limits) -> Qt::Edge;
+
+    /** @brief legendClearance the least distance, in layout units, a placed legend keeps from what it explains. */
+    static constexpr qreal legendClearance = 12;
+
     auto boundingRect() const -> QRectF override;
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
 
@@ -130,5 +143,14 @@ private:
 
     QVector<Entry> m_entries{};
 };
+
+/**
+ * @brief PlaceGradedLegendBeside stands @p legend outside the piece it explains: the first free side of the union of
+ * @p overlayRect and @p pieceRect, at least VGradedSizesLegend::legendClearance clear of it. The legend is a child of
+ * the stack, so a position in the stack's own coordinates is where it has to be put, and it then travels with the
+ * piece. All three rectangles are in that same space.
+ */
+auto PlaceGradedLegendBeside(VGradedSizesLegend *legend, const QRectF &overlayRect, const QRectF &pieceRect,
+                             const QRectF &limits) -> Qt::Edge;
 
 #endif // VGRADEDSIZESOVERLAY_H

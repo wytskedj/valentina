@@ -157,6 +157,140 @@ void TST_VGradedSizesOverlay::MarksArePartOfTheDrawing()
     QVERIFY(plain.boundingRect().right() < 100);
 }
 
+namespace
+{
+//---------------------------------------------------------------------------------------------------------------------
+// A legend of three sizes, the way the window fills it after grading a piece in three size chart columns.
+auto ThreeSizeLegend(QGraphicsItem *parent) -> VGradedSizesLegend *
+{
+    auto *legend = new VGradedSizesLegend(parent); // NOLINT(cppcoreguidelines-owning-memory)
+    legend->SetEntries({{Qt::SolidLine, QStringLiteral("32"), true},
+                        {Qt::DashLine, QStringLiteral("34"), false},
+                        {Qt::DotLine, QStringLiteral("36"), false}});
+    return legend;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto RectText(const QRectF &rect) -> QString
+{
+    return QStringLiteral("[%1, %2, %3 x %4]")
+        .arg(rect.left(), 0, 'f', 1)
+        .arg(rect.top(), 0, 'f', 1)
+        .arg(rect.width(), 0, 'f', 1)
+        .arg(rect.height(), 0, 'f', 1);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// How far the legend stands outside @p obstacle on the side it took, measured along the axis that side separates on.
+auto Clearance(Qt::Edge side, const QRectF &legendRect, const QRectF &obstacle) -> qreal
+{
+    switch (side)
+    {
+        case Qt::RightEdge:
+            return legendRect.left() - obstacle.right();
+        case Qt::LeftEdge:
+            return obstacle.left() - legendRect.right();
+        case Qt::BottomEdge:
+            return legendRect.top() - obstacle.bottom();
+        default:
+            return obstacle.top() - legendRect.bottom();
+    }
+}
+} // namespace
+
+//---------------------------------------------------------------------------------------------------------------------
+// A legend drawn over the piece hides the outlines it explains, which is what the maintainer saw in the Details view:
+// the rows sat at the top left corner of the stack, on the piece. It has to stand beside what it explains, and stay a
+// child of the stack so it travels with the piece.
+void TST_VGradedSizesOverlay::LegendSitsBesideThePiece()
+{
+    QGraphicsScene scene;
+    scene.setSceneRect(-1000, -1000, 4000, 4000);
+
+    // One piece-sized outline: the piece's own item, which the stack is a child of.
+    auto *piece = new QGraphicsRectItem(QRectF(0, 0, 400, 300)); // NOLINT(cppcoreguidelines-owning-memory)
+    scene.addItem(piece);
+
+    auto *overlay = new VGradedSizesOverlay(piece); // NOLINT(cppcoreguidelines-owning-memory)
+    const QVector<VGradedSizeGeometry> geometry = {Stack(QPointF(0, 0), QStringLiteral("32"), false),
+                                                   Stack(QPointF(20, 0), QStringLiteral("34"), false),
+                                                   Stack(QPointF(40, 0), QStringLiteral("36"), false)};
+    overlay->SetGeometry(geometry, QStringLiteral("32"), false);
+
+    auto *legend = ThreeSizeLegend(overlay);
+    QCOMPARE(legend->parentItem(), static_cast<QGraphicsItem *>(overlay));
+
+    // The window asks for the stack's lines and the piece's own outline together, in the stack's coordinates.
+    const QRectF obstacleInStack = overlay->boundingRect().united(
+        overlay->mapRectFromItem(piece, piece->boundingRect()));
+
+    const Qt::Edge side = PlaceGradedLegendBeside(legend, overlay->boundingRect(),
+                                                  overlay->mapRectFromItem(piece, piece->boundingRect()),
+                                                  overlay->mapRectFromScene(scene.sceneRect()));
+
+    const QRectF obstacle = obstacleInStack.translated(piece->pos());
+    const QRectF legendRect = legend->sceneBoundingRect();
+
+    qInfo("piece %s, legend %s, side %d", qUtf8Printable(RectText(obstacle)), qUtf8Printable(RectText(legendRect)),
+          static_cast<int>(side));
+
+    QVERIFY2(not legendRect.intersects(obstacle),
+             qUtf8Printable(QStringLiteral("the legend covers the piece: %1").arg(RectText(legendRect))));
+    QVERIFY2(Clearance(side, legendRect, obstacle) >= VGradedSizesLegend::legendClearance,
+             qUtf8Printable(QStringLiteral("clearance %1").arg(Clearance(side, legendRect, obstacle))));
+
+    // Moving the piece is the only way the stack moves, so the legend has to come along and keep its distance.
+    piece->setPos(150, 90);
+
+    const QRectF movedObstacle = obstacle.translated(150, 90);
+    const QRectF movedLegend = legend->sceneBoundingRect();
+    qInfo("moved piece %s, moved legend %s", qUtf8Printable(RectText(movedObstacle)),
+          qUtf8Printable(RectText(movedLegend)));
+
+    QCOMPARE(movedLegend, legendRect.translated(150, 90));
+    QVERIFY2(not movedLegend.intersects(movedObstacle),
+             qUtf8Printable(QStringLiteral("the legend covers the moved piece: %1").arg(RectText(movedLegend))));
+    QCOMPARE(Clearance(side, movedLegend, movedObstacle), Clearance(side, legendRect, obstacle));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VGradedSizesOverlay::LegendStaysOutOfASceneTooSmallForIt()
+{
+    QGraphicsScene scene;
+    // The piece and fifteen units of air: not one of the four sides has room for a legend 220 wide and 78 high.
+    scene.setSceneRect(-15, -15, 430, 330);
+
+    auto *piece = new QGraphicsRectItem(QRectF(0, 0, 400, 300)); // NOLINT(cppcoreguidelines-owning-memory)
+    scene.addItem(piece);
+
+    auto *overlay = new VGradedSizesOverlay(piece); // NOLINT(cppcoreguidelines-owning-memory)
+    const QVector<VGradedSizeGeometry> geometry = {Stack(QPointF(0, 0), QStringLiteral("32"), false),
+                                                   Stack(QPointF(20, 0), QStringLiteral("34"), false),
+                                                   Stack(QPointF(40, 0), QStringLiteral("36"), false)};
+    overlay->SetGeometry(geometry, QStringLiteral("32"), false);
+
+    auto *legend = ThreeSizeLegend(overlay);
+
+    // The scene is the piece and nothing more, so no side of it has room for a legend of this size.
+    const QRectF pieceRect = overlay->boundingRect().united(overlay->mapRectFromItem(piece, piece->boundingRect()));
+    const Qt::Edge side = PlaceGradedLegendBeside(legend, overlay->boundingRect(),
+                                                  overlay->mapRectFromItem(piece, piece->boundingRect()),
+                                                  overlay->mapRectFromScene(scene.sceneRect()));
+
+    const QRectF legendRect = legend->sceneBoundingRect();
+
+    qInfo("small scene: piece %s, legend %s, side %d", qUtf8Printable(RectText(pieceRect)),
+          qUtf8Printable(RectText(legendRect)), static_cast<int>(side));
+
+    // It cannot clear the piece entirely, so it takes the side that ends up furthest out, and its centre sits on
+    // that side of the piece's centre rather than on the middle of the piece.
+    const QPointF offset = legendRect.center() - pieceRect.center();
+    const bool towards = (side == Qt::RightEdge && offset.x() > 0) || (side == Qt::LeftEdge && offset.x() < 0)
+                         || (side == Qt::BottomEdge && offset.y() > 0) || (side == Qt::TopEdge && offset.y() < 0);
+    QVERIFY2(towards, qUtf8Printable(QStringLiteral("the legend sits in the middle of the piece: %1")
+                                         .arg(RectText(legendRect))));
+}
+
 //---------------------------------------------------------------------------------------------------------------------
 void TST_VGradedSizesOverlay::CurrentSizeAloneDrawsNothing()
 {
