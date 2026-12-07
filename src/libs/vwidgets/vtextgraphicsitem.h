@@ -68,6 +68,12 @@ public:
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
     void Update() override;
 
+    /**
+     * @brief boundingRect is the text box, and the logo above it when the label carries one. A piece label with a
+     * logo is taller than the same label without one, so whatever draws the item leaves room for the picture.
+     */
+    auto boundingRect() const -> QRectF override;
+
     auto type() const -> int override { return Type; }
     enum
     {
@@ -98,6 +104,7 @@ private:
     double m_dRotation{0};
     double m_dAngle{0};
     QRectF m_rectResize{};
+    QRectF m_logoRect{};
     VTextManager m_tm{};
     QString m_pieceName{};
     ItemType m_itemType{Unknown};
@@ -123,6 +130,7 @@ private:
     void hoverMoveEvent(QGraphicsSceneHoverEvent *pHE) override;
 
     void UpdateBox();
+    void UpdateLogoRect();
     void CorrectLabel();
 
     auto ProcessTextLine(

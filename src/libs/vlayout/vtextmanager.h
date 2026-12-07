@@ -29,6 +29,7 @@
 #ifndef VTEXTMANAGER_H
 #define VTEXTMANAGER_H
 
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDate>
 #include <QFont>
@@ -44,6 +45,7 @@
 #include "../vmisc/defglobal.h"
 #include "../vpatterndb/floatItemData/vpiecelabeldata.h"
 #include "../vpatterndb/vcontainer.h"
+#include "vpiecelabelimage.h"
 
 class VAbstractPattern;
 class VSvgFont;
@@ -159,6 +161,20 @@ public:
     void UpdatePieceLabelInfo(const VPieceLabelInfo &info);
     void UpdatePatternLabelInfo(const VPieceLabelInfo &info);
 
+    /**
+     * @brief HasLogo is true when the piece label was given a picture and the form asks for it. The picture is drawn
+     * above the first line of the label, and only when it fits there; see PieceLabelLogoRect.
+     */
+    auto HasLogo() const -> bool;
+    auto GetLogo() const -> const VPieceLabelImage &;
+    void SetLogo(const QByteArray &data, const QString &fileName, bool show);
+
+    /**
+     * @brief PieceLabelLogoRect the rectangle the logo takes above @p labelRect, or a null rectangle when it does not
+     * fit in @p pieceRect.
+     */
+    auto PieceLabelLogoRect(const QRectF &labelRect, const QRectF &pieceRect) const -> QRectF;
+
     friend auto operator<<(QDataStream &dataStream, const VTextManager &data) -> QDataStream &;
     friend auto operator>>(QDataStream &dataStream, VTextManager &data) -> QDataStream &;
 
@@ -172,10 +188,15 @@ private:
     QString m_svgFontFamily{};
     int m_svgFontPointSize{-1};
     QVector<TextLine> m_liLines{};
+    VPieceLabelImage m_logo{};
+    QByteArray m_logoData{};
+    QString m_logoFileName{};
+    bool m_showLogo{true};
 
     static const quint32 streamHeader;
     static const quint16 classVersion;
 
+    static auto SimpleLabelLines(const VPieceLabelData &data) -> QVector<TextLine>;
     static auto BreakTextIntoLines(const QString &text, const QFont &font, int maxWidth) -> QStringList;
     auto BreakTextIntoLines(const QString &text, const VSvgFont &font, int maxWidth, qreal penWidth) const
         -> QStringList;

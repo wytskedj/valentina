@@ -69,6 +69,9 @@ private slots:
     void TheChartFeedsTheCustomMeasurementsThePatternNames();
     // The graded size stack and its anchor point survive a reload, and a pattern without them reads as empty
     void GradedSizesRoundTrip();
+
+    // A piece label filled in by hand survives a save and reload, and the file still validates.
+    void PieceLabelFormRoundTrip();
     // The anchor list must hold real points only; a curve or a stale record must not end the program
     void GradedAnchorCandidatesSkipNonPoints();
     // A 1.2.4 pattern kept the graded stack on the pattern; 1.2.5 moves it to the piece holding the anchor

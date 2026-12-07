@@ -293,6 +293,17 @@ void VTextGraphicsItem::SetSVGFontPointSize(int pointSize)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VTextGraphicsItem::boundingRect() const -> QRectF
+{
+    if (m_logoRect.isNull())
+    {
+        return m_rectBoundingBox;
+    }
+
+    return m_rectBoundingBox.united(m_logoRect);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 /**
  * @brief VTextGraphicsItem::paint redraws the item content
  * @param painter pointer to the QPainter in use
@@ -307,6 +318,11 @@ void VTextGraphicsItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter->setPen(VSceneStylesheet::PatternPieceStyle().LabelTextColor());
 
+    if (not m_logoRect.isNull())
+    {
+        m_tm.GetLogo().Paint(painter, m_logoRect);
+    }
+
     PaintLabel(painter);
 
     // now draw the features specific to non-normal modes
@@ -314,7 +330,7 @@ void VTextGraphicsItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
     {
         // outline the rectangle
         painter->setPen(QPen(VSceneStylesheet::PatternPieceStyle().LabelModeColor(), 2, Qt::DashLine));
-        painter->drawRect(boundingRect().adjusted(1, 1, -1, -1));
+        painter->drawRect(m_rectBoundingBox.adjusted(1, 1, -1, -1));
 
         if (m_eMode != mRotate)
         {
@@ -381,6 +397,7 @@ void VTextGraphicsItem::SetSize(qreal fW, qreal fH)
 void VTextGraphicsItem::Update()
 {
     CorrectLabel();
+    UpdateLogoRect();
     UpdateBox();
 }
 
@@ -434,6 +451,24 @@ auto VTextGraphicsItem::IsContained(QRectF rectBB, qreal dRot, qreal &dX, qreal 
 void VTextGraphicsItem::UpdatePieceLabelData(const VPieceLabelInfo &info)
 {
     m_tm.UpdatePieceLabelInfo(info);
+    UpdateLogoRect();
+    UpdateBox();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VTextGraphicsItem::UpdateLogoRect()
+{
+    prepareGeometryChange();
+    m_logoRect = QRectF();
+
+    if (m_itemType != PieceLabel || not m_tm.HasLogo())
+    {
+        return;
+    }
+
+    // The picture hangs above the label box and may not leave the piece it belongs to.
+    const QRectF pieceRect = parentItem() != nullptr ? parentItem()->boundingRect() : QRectF();
+    m_logoRect = m_tm.PieceLabelLogoRect(m_rectBoundingBox, pieceRect);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -692,7 +727,7 @@ void VTextGraphicsItem::hoverEnterEvent(QGraphicsSceneHoverEvent *pME)
  */
 void VTextGraphicsItem::UpdateBox()
 {
-    update(m_rectBoundingBox);
+    update(boundingRect());
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -880,7 +915,7 @@ void VTextGraphicsItem::PaintLabel(QPainter *painter)
 //---------------------------------------------------------------------------------------------------------------------
 void VTextGraphicsItem::PaintLabelOutlineFont(QPainter *painter)
 {
-    const QRectF boundingRect = this->boundingRect();
+    const QRectF boundingRect = m_rectBoundingBox;
     const int iW = qFloor(boundingRect.width());
     const QVector<TextLine> labelLines = m_tm.GetLabelSourceLines(iW, m_tm.GetFont());
     bool const textAsPaths = VAbstractApplication::VApp()->Settings()->GetSingleStrokeOutlineFont();
@@ -921,7 +956,7 @@ void VTextGraphicsItem::PaintLabelSVGFont(QPainter *painter)
     pen.setWidthF(penWidth);
     painter->setPen(pen);
 
-    const QRectF boundingRect = this->boundingRect().adjusted(-penWidth, -penWidth, -penWidth, -penWidth);
+    const QRectF boundingRect = m_rectBoundingBox.adjusted(-penWidth, -penWidth, -penWidth, -penWidth);
 
     const qreal iW = boundingRect.width();
     const QVector<TextLine> labelLines = m_tm.GetLabelSourceLines(qFloor(iW), svgFont, penWidth / 2);

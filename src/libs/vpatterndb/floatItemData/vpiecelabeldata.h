@@ -29,6 +29,7 @@
 #ifndef VPATTERNPIECEDATA_H
 #define VPATTERNPIECEDATA_H
 
+#include <QByteArray>
 #include <QString>
 
 #include "vpatternlabeldata.h"
@@ -96,6 +97,33 @@ public:
 
     auto GetLabelTemplate() const -> QVector<VLabelTemplateLine>;
     void SetLabelTemplate(const QVector<VLabelTemplateLine> &lines);
+
+    // The hand-filled label. It replaces the template when at least one field is filled.
+    auto GetPatternName() const -> QString;
+    void SetPatternName(const QString &val);
+
+    auto GetPartName() const -> QString;
+    void SetPartName(const QString &val);
+
+    auto GetCutQuantity() const -> quint16;
+    void SetCutQuantity(quint16 val);
+
+    auto IsInterfacing() const -> bool;
+    void SetInterfacing(bool val);
+
+    /** @brief IsLogoVisible is true when an image is stored and the check box that shows it is ticked. */
+    auto IsLogoVisible() const -> bool;
+    auto ShowLogo() const -> bool;
+    void SetShowLogo(bool val);
+
+    /** @brief GetLogo the image bytes exactly as they were read from the chosen file. */
+    auto GetLogo() const -> QByteArray;
+    void SetLogo(const QByteArray &data);
+    auto GetLogoFileName() const -> QString;
+    void SetLogoFileName(const QString &name);
+
+    /** @brief HasFilledField is true when the label is drawn from the form instead of the template. */
+    auto HasFilledField() const -> bool;
 
 private:
     QSharedDataPointer<VPieceLabelDataPrivate> d;

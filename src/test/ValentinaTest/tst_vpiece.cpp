@@ -38,12 +38,15 @@
 
 #include "../vlayout/vlayoutpiece.h"
 #include "../vlayout/vlayoutpiecepath.h"
+#include "../vlayout/vpiecelabelimage.h"
 #include "../vlayout/vtextmanager.h"
 #include "../vpatterndb/floatItemData/vpiecelabeldata.h"
 #include "../vpatterndb/vpiece.h"
 #include <QImage>
 #include <QPainter>
+#include <QGraphicsRectItem>
 #include <QPolygonF>
+#include "../vwidgets/vtextgraphicsitem.h"
 #include <QtTest>
 
 using namespace Qt::Literals::StringLiterals;
@@ -117,6 +120,32 @@ auto ProblemsFor(const QSharedPointer<VContainer> &data, VPiece piece, const VPi
 auto ContainsProblem(const QStringList &problems, const QString &needle) -> bool
 {
     return problems.size() == 1 && problems.constFirst().contains(needle);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// An 18 by 9 mm black rectangle: what a piece label logo looks like when someone tests it.
+auto TestLogoSvg() -> QByteArray
+{
+    return QByteArrayLiteral("<svg xmlns='http://www.w3.org/2000/svg' width='180' height='90'>"
+                             "<rect width='180' height='90' fill='black'/></svg>");
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto DarkPixels(const QImage &image, const QRectF &area) -> int
+{
+    const QRect box = area.toAlignedRect().intersected(image.rect());
+    int dark = 0;
+    for (int y = box.top(); y <= box.bottom(); ++y)
+    {
+        for (int x = box.left(); x <= box.right(); ++x)
+        {
+            if (qGray(image.pixel(x, y)) < 128)
+            {
+                ++dark;
+            }
+        }
+    }
+    return dark;
 }
 
 } // namespace
@@ -447,6 +476,214 @@ void TST_VPiece::PieceMaterialPlaceholder()
     info.pieceMaterial = 0; // <empty>
     manager.UpdatePieceLabelInfo(info);
     QCOMPARE(manager.GetSourceLine(0).qsText, QStringLiteral("M:"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The label nobody filled in is empty on purpose: a piece without a label should not print a frame of empty lines.
+void TST_VPiece::EmptyFormDrawsNothing()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    QCOMPARE(manager.GetSourceLinesCount(), 0);
+    QVERIFY(not manager.HasLogo());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VPiece::SimpleLabelLinesInOrder()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("Rok"));
+    info.labelData.SetPartName(QStringLiteral("Voorpand"));
+    info.labelData.SetCutQuantity(2);
+    info.labelData.SetInterfacing(true);
+
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    QCOMPARE(manager.GetSourceLinesCount(), 4);
+    QCOMPARE(manager.GetSourceLine(0).qsText, QStringLiteral("Patroon: Rok"));
+    QCOMPARE(manager.GetSourceLine(1).qsText, QStringLiteral("Deel: Voorpand"));
+    QCOMPARE(manager.GetSourceLine(2).qsText, QStringLiteral("Knippen: 2x"));
+    QCOMPARE(manager.GetSourceLine(3).qsText, QStringLiteral("Verstevigen: ja"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// An old pattern keeps its template lines: the form is empty on both, so nothing about it changed.
+void TST_VPiece::TemplateStillDrawsWhenTheFormIsEmpty()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetLabelTemplate({{.line = QStringLiteral("%pLetter%")}});
+    info.labelData.SetLetter(QStringLiteral("A"));
+
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    QCOMPARE(manager.GetSourceLinesCount(), 1);
+    QCOMPARE(manager.GetSourceLine(0).qsText, QStringLiteral("A"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The picture is 18 mm wide, keeps its aspect and hangs 2 mm above the first line, centred on the label box.
+void TST_VPiece::LogoHangsAboveTheFirstLine()
+{
+    constexpr qreal logoHeight = 9.; // the test picture is twice as wide as it is tall
+
+    const QRectF labelRect(0, 0, ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    const QRectF pieceRect(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                           ToPixel(140, Unit::Mm));
+
+    const VPieceLabelImage image(TestLogoSvg(), QStringLiteral("logo.svg"));
+    QVERIFY(image.IsValid());
+    QCOMPARE(image.HeightForWidth(ToPixel(VPieceLabelImage::labelLogoWidth, Unit::Mm)), ToPixel(logoHeight, Unit::Mm));
+
+    const QRectF logoRect = PieceLabelLogoRect(image, labelRect, pieceRect);
+    QVERIFY(not logoRect.isNull());
+    QCOMPARE(logoRect.width(), ToPixel(VPieceLabelImage::labelLogoWidth, Unit::Mm));
+    QVERIFY(qAbs((logoRect.bottom() + ToPixel(VPieceLabelImage::labelLogoGap, Unit::Mm)) - labelRect.top()) < 0.01);
+    QVERIFY(qAbs(logoRect.center().x() - labelRect.center().x()) < 0.01);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// No scaling down and no complaint: a picture that does not fit is left out and the lines alone are drawn.
+void TST_VPiece::LogoIsLeftOutWhenItDoesNotFit()
+{
+    const VPieceLabelImage image(TestLogoSvg(), QStringLiteral("logo.svg"));
+    QVERIFY(image.IsValid());
+
+    const qreal logoWidth = ToPixel(VPieceLabelImage::labelLogoWidth, Unit::Mm);
+    const QRectF pieceRect(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                           ToPixel(140, Unit::Mm));
+
+    // 1. A label box narrower than the picture.
+    const QRectF narrow(0, 0, logoWidth - 1, ToPixel(40, Unit::Mm));
+    QVERIFY2(PieceLabelLogoRect(image, narrow, pieceRect).isNull(), "a narrow label box");
+
+    // 2. No room above the first line: the label box starts at the top of the piece.
+    const QRectF labelRect(0, 0, ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    const QRectF pieceStartsAtTheLabel(-ToPixel(10, Unit::Mm), 0, ToPixel(100, Unit::Mm), ToPixel(60, Unit::Mm));
+    QVERIFY2(PieceLabelLogoRect(image, labelRect, pieceStartsAtTheLabel).isNull(), "no room above the box");
+
+    // 3. The piece outline is smaller than the label box, so the picture would leave the piece.
+    const QRectF tinyPiece(-ToPixel(5, Unit::Mm), -ToPixel(5, Unit::Mm), ToPixel(30, Unit::Mm), ToPixel(30, Unit::Mm));
+    QVERIFY2(PieceLabelLogoRect(image, labelRect, tinyPiece).isNull(), "a piece smaller than the box");
+
+    // The same box in a piece with room does get the picture, so the three refusals above are the rule and not a bug.
+    QVERIFY(not PieceLabelLogoRect(image, labelRect, pieceRect).isNull());
+
+    // An item on a piece that has no room keeps exactly the lines' bounding rect, as if the picture were not there.
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    VAbstractValApplication::VApp()->SetPatternUnits(unit);
+
+    auto MakeInfo = [&data](bool withLogo)
+    {
+        VPieceLabelInfo info(data);
+        info.labelData.SetPatternName(QStringLiteral("Rok"));
+        if (withLogo)
+        {
+            info.labelData.SetLogo(TestLogoSvg());
+            info.labelData.SetLogoFileName(QStringLiteral("logo.svg"));
+        }
+        return info;
+    };
+
+    QGraphicsRectItem pieceWithoutRoom; // the label box fills the piece, so nothing hangs above the first line
+    pieceWithoutRoom.setRect(QRectF(0, 0, ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm)));
+
+    VTextGraphicsItem plain(VTextGraphicsItem::PieceLabel, &pieceWithoutRoom);
+    plain.SetFont(QFont(QStringLiteral("Arial"), 12));
+    plain.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    plain.UpdatePieceLabelData(MakeInfo(false));
+
+    VTextGraphicsItem withLogo(VTextGraphicsItem::PieceLabel, &pieceWithoutRoom);
+    withLogo.SetFont(QFont(QStringLiteral("Arial"), 12));
+    withLogo.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    withLogo.UpdatePieceLabelData(MakeInfo(true));
+
+    QCOMPARE(withLogo.boundingRect(), plain.boundingRect());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The picture is drawn: the label item is taller than its text box by the picture and the gap, and the band above the
+// first line carries dark pixels, while the same label without a picture carries none there.
+void TST_VPiece::LogoShowsUpAsDarkPixelsAboveTheFirstLine()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    VAbstractValApplication::VApp()->SetPatternUnits(unit);
+
+    auto MakeInfo = [&data](bool withLogo)
+    {
+        VPieceLabelInfo info(data);
+        info.labelData.SetPatternName(QStringLiteral("Rok"));
+        info.labelData.SetPartName(QStringLiteral("Voorpand"));
+        if (withLogo)
+        {
+            info.labelData.SetLogo(TestLogoSvg());
+            info.labelData.SetLogoFileName(QStringLiteral("logo.svg"));
+        }
+        return info;
+    };
+
+    // Both labels are painted at the same place, so the band above the text box holds the same coordinates on each.
+    auto Render = [](VTextGraphicsItem &item, const QRectF &box) -> QImage
+    {
+        QImage image(qCeil(box.width()), qCeil(box.height()), QImage::Format_ARGB32);
+        image.fill(Qt::white);
+
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.translate(-box.topLeft());
+        item.paint(&painter, nullptr, nullptr);
+        painter.end();
+        return image;
+    };
+
+    QGraphicsRectItem piece;
+    piece.setRect(QRectF(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                         ToPixel(140, Unit::Mm)));
+
+    VTextGraphicsItem plain(VTextGraphicsItem::PieceLabel, &piece);
+    plain.SetFont(QFont(QStringLiteral("Arial"), 12));
+    plain.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    plain.UpdatePieceLabelData(MakeInfo(false));
+
+    VTextGraphicsItem withLogo(VTextGraphicsItem::PieceLabel, &piece);
+    withLogo.SetFont(QFont(QStringLiteral("Arial"), 12));
+    withLogo.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    withLogo.UpdatePieceLabelData(MakeInfo(true));
+
+    const qreal expected = ToPixel(VPieceLabelImage::labelLogoWidth * 0.5, Unit::Mm)
+                           + ToPixel(VPieceLabelImage::labelLogoGap, Unit::Mm);
+    const qreal grown = withLogo.boundingRect().height() - plain.boundingRect().height();
+    QVERIFY2(qAbs(grown - expected) < 0.01,
+             qUtf8Printable(QStringLiteral("the label grew %1, expected %2").arg(grown).arg(expected)));
+
+    const QRectF box = withLogo.boundingRect().united(plain.boundingRect()).adjusted(-4, -4, 4, 4);
+    const QImage plainImage = Render(plain, box);
+    const QImage logoImage = Render(withLogo, box);
+
+    // The picture hangs above the text box, so that band is empty on the label without a picture.
+    const QRectF textBox = plain.boundingRect();
+    const QRectF pictureBand(textBox.left(), box.top() + 4, textBox.width(), textBox.top() - (box.top() + 4));
+    const QRectF bandInImage = pictureBand.translated(-box.topLeft());
+    const int plainDark = DarkPixels(plainImage, bandInImage);
+    const int logoDark = DarkPixels(logoImage, bandInImage);
+
+    qInfo() << "dark pixels in the picture band: without" << plainDark << "with" << logoDark;
+    QCOMPARE(plainDark, 0);
+    QVERIFY(logoDark > 0);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

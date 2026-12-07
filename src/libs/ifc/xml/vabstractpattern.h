@@ -423,6 +423,11 @@ public:
     static const QString AttrNoBufferMaterial;
     static const QString AttrWithBufferMaterial;
     static const QString AttrBufferMaterial;
+    static const QString AttrPatternName;
+    static const QString AttrPartName;
+    static const QString AttrCutQuantity;
+    static const QString AttrInterfacing;
+    static const QString AttrShowLogo;
     static const QString AttrBufferVisible;
     static const QString AttrBufferWidth;
     static const QString AttrOnFold;

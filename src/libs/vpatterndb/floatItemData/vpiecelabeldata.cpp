@@ -241,3 +241,99 @@ void VPieceLabelData::SetLabelTemplate(const QVector<VLabelTemplateLine> &lines)
 {
     d->m_lines = lines;
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetPatternName() const -> QString
+{
+    return d->m_patternName;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetPatternName(const QString &val)
+{
+    d->m_patternName = val;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetPartName() const -> QString
+{
+    return d->m_partName;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetPartName(const QString &val)
+{
+    d->m_partName = val;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetCutQuantity() const -> quint16
+{
+    return d->m_cutQuantity;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetCutQuantity(quint16 val)
+{
+    d->m_cutQuantity = qBound(quint16(1), val, quint16(99));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::IsInterfacing() const -> bool
+{
+    return d->m_interfacing;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetInterfacing(bool val)
+{
+    d->m_interfacing = val;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::IsLogoVisible() const -> bool
+{
+    return d->m_showLogo && not d->m_logo.isEmpty();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::ShowLogo() const -> bool
+{
+    return d->m_showLogo;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetShowLogo(bool val)
+{
+    d->m_showLogo = val;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetLogo() const -> QByteArray
+{
+    return d->m_logo;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetLogo(const QByteArray &data)
+{
+    d->m_logo = data;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetLogoFileName() const -> QString
+{
+    return d->m_logoFileName;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetLogoFileName(const QString &name)
+{
+    d->m_logoFileName = name;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::HasFilledField() const -> bool
+{
+    return not d->m_patternName.isEmpty() || not d->m_partName.isEmpty() || d->m_cutQuantity != 1 || d->m_interfacing;
+}

@@ -36,6 +36,7 @@
 #include "../../support/dialogeditlabel.h"
 #include "../../support/dialogeditwrongformula.h"
 #include "../vgeometry/vplacelabelitem.h"
+#include "../vlayout/vpiecelabelimage.h"
 #include "../vmisc/def.h"
 #include "../vmisc/theme/vtheme.h"
 #include "../vmisc/typedef.h"
@@ -66,8 +67,10 @@
 
 #include <array>
 #include <cstddef>
+#include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QScopeGuard>
 #include <QTimer>
 #include <QUuid>
@@ -431,6 +434,15 @@ void DialogSeamAllowance::SetPiece(const VPiece &piece)
     uiTabLabels->checkBoxFold->setChecked(ppData.IsOnFold());
     m_templateLines = ppData.GetLabelTemplate();
 
+    uiTabLabels->lineEditPatternName->setText(ppData.GetPatternName());
+    uiTabLabels->lineEditPartName->setText(ppData.GetPartName());
+    uiTabLabels->spinBoxCutQuantity->setValue(ppData.GetCutQuantity());
+    uiTabLabels->comboBoxInterfacing->setCurrentIndex(ppData.IsInterfacing() ? 1 : 0);
+    uiTabLabels->checkBoxShowLogo->setChecked(ppData.ShowLogo());
+    m_logoData = ppData.GetLogo();
+    m_logoFileName = ppData.GetLogoFileName();
+    UpdateLogoPreview();
+
     if (m_doc != nullptr && not m_patternMaterialsChanged)
     {
         m_patternMaterials = m_doc->GetPatternMaterials();
@@ -469,7 +481,7 @@ void DialogSeamAllowance::SetPiece(const VPiece &piece)
         uiTabLabels->comboBoxPieceLabelSize->setCurrentIndex(piceFontSizeIndex != -1 ? piceFontSizeIndex : 0);
     }
 
-    uiTabLabels->groupBoxDetailLabel->setEnabled(not m_templateLines.isEmpty());
+    uiTabLabels->groupBoxDetailLabel->setEnabled(not m_templateLines.isEmpty() || HasFilledLabel());
 
     int index = uiTabGrainline->comboBoxArrow->findData(static_cast<int>(piece.GetGrainlineGeometry().GetArrowType()));
     if (index == -1)
@@ -3473,17 +3485,88 @@ void DialogSeamAllowance::PatternPinPointChanged()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void DialogSeamAllowance::EditPieceLabel()
+void DialogSeamAllowance::UpdateLogoPreview()
 {
-    DialogEditLabel editor(VAbstractValApplication::VApp()->getCurrentDocument(), &data);
-    editor.SetTemplate(m_templateLines);
-    editor.SetPiece(GetPiece());
-
-    if (QDialog::Accepted == editor.exec())
+    if (m_logoData.isEmpty())
     {
-        m_templateLines = editor.GetTemplate();
-        uiTabLabels->groupBoxDetailLabel->setEnabled(not m_templateLines.isEmpty());
+        uiTabLabels->labelLogoPreview->setPixmap(QPixmap());
+        uiTabLabels->labelLogoPreview->setText(tr("Geen logo"));
+        return;
     }
+
+    const VPieceLabelImage image(m_logoData, m_logoFileName);
+    if (not image.IsValid())
+    {
+        uiTabLabels->labelLogoPreview->setPixmap(QPixmap());
+        uiTabLabels->labelLogoPreview->setText(tr("Onleesbaar plaatje"));
+        return;
+    }
+
+    QPixmap preview(uiTabLabels->labelLogoPreview->width(), uiTabLabels->labelLogoPreview->height());
+    preview.fill(Qt::transparent);
+    QPainter painter(&preview);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+    const qreal aspect = image.AspectRatio();
+    QRectF target(0, 0, preview.width(), preview.width() * aspect);
+    if (target.height() > preview.height())
+    {
+        target = QRectF(0, 0, preview.height() / aspect, preview.height());
+    }
+    target.moveCenter(QRectF(preview.rect()).center());
+    image.Paint(&painter, target);
+    painter.end();
+
+    uiTabLabels->labelLogoPreview->setPixmap(preview);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto DialogSeamAllowance::HasFilledLabel() const -> bool
+{
+    return not uiTabLabels->lineEditPatternName->text().isEmpty()
+           || not uiTabLabels->lineEditPartName->text().isEmpty()
+           || uiTabLabels->spinBoxCutQuantity->value() != 1
+           || uiTabLabels->comboBoxInterfacing->currentIndex() == 1 || not m_logoData.isEmpty();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void DialogSeamAllowance::ChooseLabelLogo()
+{
+    const QString filter = tr("Plaatjes") + QStringLiteral(" (*.svg *.png *.jpg *.jpeg *.bmp)");
+    const QString fileName = QFileDialog::getOpenFileName(this, tr("Kies logo"), QString(), filter);
+    if (fileName.isEmpty())
+    {
+        return;
+    }
+
+    QFile file(fileName);
+    if (not file.open(QIODevice::ReadOnly))
+    {
+        VAbstractApplication::VApp()->IsPedantic()
+            ? throw VException(tr("Kan het bestand %1 niet openen.").arg(fileName))
+            : qWarning() << VAbstractValApplication::warningMessageSignature
+                         << tr("Kan het bestand %1 niet openen.").arg(fileName);
+        return;
+    }
+
+    const QByteArray data = file.readAll();
+    file.close();
+
+    const VPieceLabelImage image(data, fileName);
+    if (not image.IsValid())
+    {
+        VAbstractApplication::VApp()->IsPedantic()
+            ? throw VException(tr("Het bestand %1 is geen leesbaar plaatje.").arg(fileName))
+            : qWarning() << VAbstractValApplication::warningMessageSignature
+                         << tr("Het bestand %1 is geen leesbaar plaatje.").arg(fileName);
+        return;
+    }
+
+    m_logoData = data;
+    m_logoFileName = fileName;
+    uiTabLabels->checkBoxShowLogo->setChecked(true);
+    UpdateLogoPreview();
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -3527,6 +3610,13 @@ auto DialogSeamAllowance::CreatePiece() const -> VPiece
     piece.GetPieceLabelData().SetQuantity(static_cast<quint16>(uiTabLabels->spinBoxQuantity->value()));
     piece.GetPieceLabelData().SetOnFold(uiTabLabels->checkBoxFold->isChecked());
     piece.GetPieceLabelData().SetLabelTemplate(m_templateLines);
+    piece.GetPieceLabelData().SetPatternName(uiTabLabels->lineEditPatternName->text());
+    piece.GetPieceLabelData().SetPartName(uiTabLabels->lineEditPartName->text());
+    piece.GetPieceLabelData().SetCutQuantity(static_cast<quint16>(uiTabLabels->spinBoxCutQuantity->value()));
+    piece.GetPieceLabelData().SetInterfacing(uiTabLabels->comboBoxInterfacing->currentIndex() == 1);
+    piece.GetPieceLabelData().SetShowLogo(uiTabLabels->checkBoxShowLogo->isChecked());
+    piece.GetPieceLabelData().SetLogo(m_logoData);
+    piece.GetPieceLabelData().SetLogoFileName(m_logoFileName);
     piece.GetPieceLabelData().SetRotation(GetFormulaFromUser(uiTabLabels->lineEditDLAngleFormula));
     piece.GetPieceLabelData().SetEnabled(uiTabLabels->groupBoxDetailLabel->isChecked());
     piece.GetPieceLabelData().SetFontSize(uiTabLabels->comboBoxPieceLabelSize->currentData().toInt());
@@ -4599,7 +4689,7 @@ void DialogSeamAllowance::InitPatternPieceDataTab()
     uiTabLabels->lineEditTilt->setClearButtonEnabled(true);
     uiTabLabels->lineEditFoldPosition->setClearButtonEnabled(true);
 
-    connect(uiTabLabels->pushButtonEditPieceLabel, &QPushButton::clicked, this, &DialogSeamAllowance::EditPieceLabel);
+    connect(uiTabLabels->pushButtonChooseLogo, &QPushButton::clicked, this, &DialogSeamAllowance::ChooseLabelLogo);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

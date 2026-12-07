@@ -348,10 +348,12 @@ const QString VDomDocument::AttrBold = QStringLiteral("bold");
 const QString VDomDocument::AttrItalic = QStringLiteral("italic");
 const QString VDomDocument::AttrAlignment = QStringLiteral("alignment");
 const QString VDomDocument::AttrFSIncrement = QStringLiteral("sfIncrement");
+const QString VDomDocument::AttrLogoFileName = QStringLiteral("fileName");
 
 const QString VDomDocument::TagVersion = QStringLiteral("version");
 const QString VDomDocument::TagUnit = QStringLiteral("unit");
 const QString VDomDocument::TagLine = QStringLiteral("line");
+const QString VDomDocument::TagLogo = QStringLiteral("logo");
 
 //---------------------------------------------------------------------------------------------------------------------
 VDomDocument::VDomDocument(QObject *parent)
@@ -1265,6 +1267,64 @@ auto VDomDocument::GetLabelTemplate(const QDomElement &element) const -> QVector
     }
 
     return lines;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VDomDocument::GetLabelLogo(const QDomElement &element, QString *fileName) const -> QByteArray
+{
+    if (element.isNull())
+    {
+        return {};
+    }
+
+    const QDomElement logo = element.firstChildElement(TagLogo);
+    if (logo.isNull())
+    {
+        return {};
+    }
+
+    if (fileName != nullptr)
+    {
+        *fileName = logo.attribute(AttrLogoFileName);
+    }
+
+    const QString text = logo.text();
+    if (text.trimmed().startsWith(QChar('<')))
+    {
+        return text.toUtf8(); // an SVG document was written as it is
+    }
+
+    return QByteArray::fromBase64(text.toLatin1());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VDomDocument::SetLabelLogo(QDomElement &element, const QByteArray &data, const QString &fileName)
+{
+    if (element.isNull())
+    {
+        return;
+    }
+
+    QDomElement oldLogo = element.firstChildElement(TagLogo);
+    if (not oldLogo.isNull())
+    {
+        element.removeChild(oldLogo);
+    }
+
+    if (data.isEmpty())
+    {
+        return;
+    }
+
+    QDomElement logo = createElement(TagLogo);
+    if (not fileName.isEmpty())
+    {
+        logo.setAttribute(AttrLogoFileName, fileName);
+    }
+
+    const QString text = data.left(512).trimmed().startsWith("<?xml") ? QString::fromUtf8(data) : QString();
+    logo.appendChild(createTextNode(text.isEmpty() ? QString::fromLatin1(data.toBase64()) : text));
+    element.appendChild(logo);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

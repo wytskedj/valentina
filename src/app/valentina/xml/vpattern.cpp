@@ -1409,6 +1409,16 @@ auto VPattern::ParsePieceDataTag(const QDomElement &domElement, VPieceLabelData 
     }
 
     ppData.SetLabelTemplate(GetLabelTemplate(domElement));
+
+    ppData.SetPatternName(GetParametrEmptyString(domElement, AttrPatternName));
+    ppData.SetPartName(GetParametrEmptyString(domElement, AttrPartName));
+    ppData.SetCutQuantity(static_cast<quint16>(GetParametrUInt(domElement, AttrCutQuantity, QStringLiteral("1"))));
+    ppData.SetInterfacing(GetParametrBool(domElement, AttrInterfacing, falseStr));
+    ppData.SetShowLogo(GetParametrBool(domElement, AttrShowLogo, trueStr));
+
+    QString logoFileName;
+    ppData.SetLogo(GetLabelLogo(domElement, &logoFileName));
+    ppData.SetLogoFileName(logoFileName);
     return ppData;
 }
 

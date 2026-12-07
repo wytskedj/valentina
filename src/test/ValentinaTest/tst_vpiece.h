@@ -51,6 +51,14 @@ private slots:
     void AsBufferStripsExtras();
     void PieceMaterialSelection();
     void PieceMaterialPlaceholder();
+
+    // The hand-filled label: four lines in the order a pattern maker writes them, and the picture above the first.
+    void SimpleLabelLinesInOrder();
+    void EmptyFormDrawsNothing();
+    void TemplateStillDrawsWhenTheFormIsEmpty();
+    void LogoHangsAboveTheFirstLine();
+    void LogoIsLeftOutWhenItDoesNotFit();
+    void LogoShowsUpAsDarkPixelsAboveTheFirstLine();
     void OffsetLineFull();
     void OffsetLineHiddenWithoutSeamAllowance();
     void OffsetLineInvisible();

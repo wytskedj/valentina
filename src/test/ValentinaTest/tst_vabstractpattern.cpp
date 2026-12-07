@@ -50,6 +50,7 @@
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolendline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
+#include "../vtools/tools/vtoolseamallowance.h"
 #include "../vtools/undocommands/renameobject.h"
 
 #include <QElapsedTimer>
@@ -1008,6 +1009,97 @@ void TST_VAbstractPattern::APatternWithoutAChartKeepsItsMeasurementFile()
     QVERIFY2(written.contains(u"<version>0.9.6</version>"_s), qUtf8Printable(written));
     QVERIFY2(written.contains(u"path=\"../Beginnerscursus/maat rok 36.vit\""_s), qUtf8Printable(written));
     QVERIFY2(not written.contains(u"sizeChartPath"_s), qUtf8Printable(written));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The four hand-filled fields and the picture are written by the piece writer and read back unchanged, and the file
+// validates against the schema it stamps.
+void TST_VAbstractPattern::PieceLabelFormRoundTrip()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details/>"
+                                           "</draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+
+    const QByteArray logoSvg = QByteArrayLiteral("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg' "
+                                                 "width='180' height='90'><rect width='180' height='90'/></svg>");
+
+    VPiece piece;
+    piece.SetName(QStringLiteral("Front"));
+    piece.GetPieceLabelData().SetPatternName(QStringLiteral("Rok"));
+    piece.GetPieceLabelData().SetPartName(QStringLiteral("Voorpand"));
+    piece.GetPieceLabelData().SetCutQuantity(2);
+    piece.GetPieceLabelData().SetInterfacing(true);
+    piece.GetPieceLabelData().SetLogo(logoSvg);
+    piece.GetPieceLabelData().SetLogoFileName(QStringLiteral("logo.svg"));
+
+    QDomElement detail = doc.createElement(VAbstractPattern::TagDetail);
+    doc.SetAttribute(detail, VDomDocument::AttrId, static_cast<quint32>(9));
+    doc.SetAttribute(detail, VAbstractPattern::AttrName, QStringLiteral("Front"));
+    QDomElement nodes = doc.createElement(VAbstractPattern::TagNodes);
+    QDomElement node = doc.createElement(VAbstractPattern::TagNode);
+    doc.SetAttribute(node, QStringLiteral("idObject"), static_cast<quint32>(5));
+    doc.SetAttribute(node, VAbstractPattern::AttrType, QStringLiteral("NodePoint"));
+    nodes.appendChild(node);
+    VToolSeamAllowance::AddPatternPieceData(&doc, detail, piece);
+    detail.appendChild(nodes);
+
+    QDomElement detailsElement = doc.documentElement().firstChildElement(QStringLiteral("draw"))
+                                     .firstChildElement(QStringLiteral("details"));
+    QVERIFY(not detailsElement.isNull());
+    detailsElement.appendChild(detail);
+
+    const QByteArray saved = doc.toByteArray();
+    QString error;
+    QVERIFY2(VDomDocument::ValidateXMLData(VPatternConverter::CurrentSchema, saved, fileName, error),
+             qUtf8Printable(error));
+
+    // The piece writer names the attributes the reader looks for.
+    const QDomElement data = detail.firstChildElement(VAbstractPattern::TagData);
+    QVERIFY(not data.isNull());
+    QCOMPARE(data.attribute(VAbstractPattern::AttrPatternName), QStringLiteral("Rok"));
+    QCOMPARE(data.attribute(VAbstractPattern::AttrPartName), QStringLiteral("Voorpand"));
+    QCOMPARE(data.attribute(VAbstractPattern::AttrCutQuantity), QStringLiteral("2"));
+    QCOMPARE(data.attribute(VAbstractPattern::AttrInterfacing), QStringLiteral("true"));
+    QVERIFY(not data.hasAttribute(VAbstractPattern::AttrShowLogo)); // true is the default and is not written
+
+    // The picture comes back byte for byte, with its file name.
+    QString logoFileName;
+    const QByteArray logoData =
+        doc.GetLabelLogo(data, &logoFileName); // NOLINT(clang-diagnostic-unused-result)
+    QCOMPARE(logoData, logoSvg);
+    QCOMPARE(logoFileName, QStringLiteral("logo.svg"));
+
+    // A label with nothing filled in writes no form attributes at all, so an untouched piece keeps its old file shape.
+    VPiece plain;
+    plain.SetName(QStringLiteral("Back"));
+    QDomElement plainDetail = doc.createElement(VAbstractPattern::TagDetail);
+    doc.SetAttribute(plainDetail, VDomDocument::AttrId, static_cast<quint32>(14));
+    doc.SetAttribute(plainDetail, VAbstractPattern::AttrName, QStringLiteral("Back"));
+    VToolSeamAllowance::AddPatternPieceData(&doc, plainDetail, plain);
+
+    const QDomElement plainData = plainDetail.firstChildElement(VAbstractPattern::TagData);
+    QVERIFY(not plainData.isNull());
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrPatternName));
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrPartName));
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrCutQuantity));
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrInterfacing));
+    QVERIFY(plainData.firstChildElement(VDomDocument::TagLogo).isNull());
 }
 
 //---------------------------------------------------------------------------------------------------------------------

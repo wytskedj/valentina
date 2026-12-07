@@ -29,6 +29,7 @@
 #ifndef VPIECELABELDATA_P_H
 #define VPIECELABELDATA_P_H
 
+#include <QByteArray>
 #include <QSharedData>
 #include <QString>
 #include <QVector>
@@ -64,6 +65,15 @@ public:
     int m_bufferMaterial{0};     // NOLINT(misc-non-private-member-variables-in-classes)
 
     QVector<VLabelTemplateLine> m_lines{}; // NOLINT(misc-non-private-member-variables-in-classes)
+
+    // The hand-filled label: four fields and a logo, drawn instead of the template above when any of them is set.
+    QString m_patternName{};                 // NOLINT(misc-non-private-member-variables-in-classes)
+    QString m_partName{};                    // NOLINT(misc-non-private-member-variables-in-classes)
+    quint16 m_cutQuantity{1};                // NOLINT(misc-non-private-member-variables-in-classes)
+    bool m_interfacing{false};               // NOLINT(misc-non-private-member-variables-in-classes)
+    bool m_showLogo{true};                   // NOLINT(misc-non-private-member-variables-in-classes)
+    QByteArray m_logo{};                     // NOLINT(misc-non-private-member-variables-in-classes)
+    QString m_logoFileName{};                // NOLINT(misc-non-private-member-variables-in-classes)
 
 private:
     Q_DISABLE_ASSIGN_MOVE(VPieceLabelDataPrivate) // NOLINT

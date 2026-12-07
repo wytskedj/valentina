@@ -196,7 +196,9 @@ private slots:
     void DetailPinPointChanged();
     void PatternPinPointChanged();
 
-    void EditPieceLabel();
+    void ChooseLabelLogo();
+    void UpdateLogoPreview();
+    auto HasFilledLabel() const -> bool;
     void SetMoveControls();
     void SetOptionControls();
 
@@ -307,6 +309,8 @@ private:
     qreal m_bufferWidth{0};
 
     QVector<VLabelTemplateLine> m_templateLines{};
+    QByteArray m_logoData{};
+    QString m_logoFileName{};
 
     QVector<QPointer<VUndoCommand>> m_undoStack{};
     QHash<quint32, VPlaceLabelItem> m_newPlaceLabels{};

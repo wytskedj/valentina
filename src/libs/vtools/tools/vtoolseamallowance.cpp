@@ -1110,6 +1110,18 @@ void VToolSeamAllowance::AddPatternPieceData(VAbstractPattern *doc, QDomElement 
                                          [](quint32 rightPin) noexcept { return rightPin == NULL_ID; });
     doc->SetLabelTemplate(domData, data.GetLabelTemplate());
 
+    doc->SetAttributeOrRemoveIf<QString>(domData, VAbstractPattern::AttrPatternName, data.GetPatternName(),
+                                         [](const QString &value) noexcept { return value.isEmpty(); });
+    doc->SetAttributeOrRemoveIf<QString>(domData, VAbstractPattern::AttrPartName, data.GetPartName(),
+                                         [](const QString &value) noexcept { return value.isEmpty(); });
+    doc->SetAttributeOrRemoveIf<quint16>(domData, VAbstractPattern::AttrCutQuantity, data.GetCutQuantity(),
+                                         [](quint16 value) noexcept { return value == 1; });
+    doc->SetAttributeOrRemoveIf<bool>(domData, VAbstractPattern::AttrInterfacing, data.IsInterfacing(),
+                                      [](bool value) noexcept { return not value; });
+    doc->SetAttributeOrRemoveIf<bool>(domData, VAbstractPattern::AttrShowLogo, data.ShowLogo(),
+                                      [](bool value) noexcept { return value; });
+    doc->SetLabelLogo(domData, data.GetLogo(), data.GetLogoFileName());
+
     domElement.appendChild(domData);
 }
 
