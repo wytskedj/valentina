@@ -2629,13 +2629,43 @@ void MainWindow::LoadSizeChart()
         m_watcher->removePath(AbsoluteMPath(patternPath, doc->SizeChartPath()));
     }
 
-    doc->SetSizeChartPath(RelativeMPath(patternPath, chartPath));
-    doc->SetSizeChartColumn(column);
+    // The chart replaces the measurement file: the pattern reads its numbers from one source, and a stale .vit kept
+    // the window title naming a file the person no longer uses.
+    if (not doc->MPath().isEmpty())
+    {
+        m_watcher->removePath(AbsoluteMPath(patternPath, doc->MPath()));
+        ui->actionEditCurrent->setEnabled(false);
+    }
+
+    // A chart cannot be recorded in an older format. on_actionSave_triggered asks about the rewrite first and drops
+    // the save without a word when the person answers no, so the tracked version of the file on disk is brought up
+    // here; without this the chart never reached the file. The document itself was already converted when it was
+    // opened, which is why the two are decided apart.
+    const bool documentPromoted = doc->RecordSizeChart(RelativeMPath(patternPath, chartPath), column);
+    const bool filePromoted = m_curFileFormatVersion < VPatternConverter::PatternMaxVer;
+    if (filePromoted)
+    {
+        m_curFileFormatVersion = VPatternConverter::PatternMaxVer;
+        m_curFileFormatVersionStr = VPatternConverter::PatternMaxVerStr;
+    }
+
     m_watcher->addPath(chartPath);
 
+    const bool promoted = documentPromoted || filePromoted;
+    if (promoted)
+    {
+        statusBar()->showMessage(tr("Size chart '%1' loaded, size %2. The file will be saved in format %3.")
+                                     .arg(QFileInfo(chartPath).fileName(), column,
+                                          VPatternConverter::PatternMaxVerStr),
+                                 8000);
+    }
+    else
+    {
+        statusBar()->showMessage(tr("Size chart '%1' loaded, size %2").arg(QFileInfo(chartPath).fileName(), column),
+                                 5000);
+    }
+
     PatternChangesWereSaved(false);
-    statusBar()->showMessage(tr("Size chart '%1' loaded, size %2").arg(QFileInfo(chartPath).fileName(), column),
-                             5000);
     doc->LiteParseTree(Document::FullLiteParse);
     UpdateWindowTitle();
 }
@@ -8991,7 +9021,30 @@ auto MainWindow::GetMeasurementFileName() -> QString
 {
     if (doc->MPath().isEmpty())
     {
-        return {};
+        // A pattern that takes its numbers from a size chart has no measurement file, and a title that named none
+        // left the person without an answer to "did the chart take?".
+        const QString chartPath = doc->SizeChartPath();
+        if (chartPath.isEmpty())
+        {
+            return {};
+        }
+
+        auto shownName = QStringLiteral(" [");
+        shownName += QFileInfo(AbsoluteMPath(VAbstractValApplication::VApp()->GetPatternPath(), chartPath)).fileName();
+
+        if (const QString column = doc->SizeChartColumn(); not column.isEmpty())
+        {
+            shownName += ' '_L1;
+            shownName += column;
+        }
+
+        if (m_mChanges)
+        {
+            shownName += '*'_L1;
+        }
+
+        shownName += ']'_L1;
+        return shownName;
     }
 
     auto shownName = QStringLiteral(" [");

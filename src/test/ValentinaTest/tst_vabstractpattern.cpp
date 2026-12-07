@@ -31,6 +31,7 @@
 #include "../ifc/xml/vdomdocument.h"
 #include "../ifc/xml/vpatternconverter.h"
 #include "../ifc/xml/vpatterngraph.h"
+#include "../ifc/xml/vsizechartconverter.h"
 #include "../vgeometry/varc.h"
 #include "../vgeometry/vpointf.h"
 #include "../vgeometry/vspline.h"
@@ -38,6 +39,9 @@
 #include "../vgeometry/vsplinepoint.h"
 #include "../vmisc/literals.h"
 #include "../vmisc/vabstractvalapplication.h"
+#include "../vformat/vsizechart.h"
+#include "../vpatterndb/calculator.h"
+#include "../vpatterndb/variables/vmeasurement.h"
 #include "../vpatterndb/vcontainer.h"
 #include "../vpatterndb/vpiece.h"
 #include "../vpatterndb/vpiecenode.h"
@@ -47,6 +51,9 @@
 
 #include <QElapsedTimer>
 #include <QFile>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QTemporaryFile>
 #include <QtTest>
@@ -619,6 +626,241 @@ void TST_VAbstractPattern::SizeChartSourceRoundTrip()
     reloaded.SetSizeChartColumn(QString());
     QCOMPARE(reloaded.SizeChartPath(), QString());
     QCOMPARE(reloaded.SizeChartColumn(), QString());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+namespace
+{
+//---------------------------------------------------------------------------------------------------------------------
+// A pattern as it was written before a chart could be recorded: the version says 0.9.6 and <measurements> names the
+// measurement file it used to read.
+auto WriteOldFormatPattern(const QString &fileName) -> bool
+{
+    QFile out(fileName);
+    if (not out.open(QIODevice::WriteOnly))
+    {
+        return false;
+    }
+
+    const QString content = QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                                           "<pattern><version>0.9.6</version><unit>cm</unit>"
+                                           "<measurements path=\"../Beginnerscursus/maat rok 36.vit\"/>"
+                                           "<increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details/></draw></pattern>");
+    return out.write(content.toUtf8()) > 0;
+}
+} // namespace
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::ChartOnAnOldFormatPatternIsSavedWithIt()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+    QVERIFY(WriteOldFormatPattern(fileName));
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+    QCOMPARE(doc.GetFormatVersionStr(), u"0.9.6"_s);
+    QCOMPARE(doc.MPath(), u"../Beginnerscursus/maat rok 36.vit"_s);
+
+    // What MainWindow::LoadSizeChart does once the chart's column has been applied to the pattern container.
+    const bool promoted = doc.RecordSizeChart(u"../Basismaten/maattabel rok.vszc"_s, u"32"_s);
+    QVERIFY2(promoted, "a chart cannot be recorded in the old format, so the document's version has to move");
+    QCOMPARE(doc.MPath(), QString());
+    QCOMPARE(doc.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(doc.SizeChartColumn(), u"32"_s);
+
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    QFile saved(savedName);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QString written = QString::fromUtf8(saved.readAll());
+    saved.close();
+
+    const QRegularExpressionMatch measurements = QRegularExpression(u"<measurements[^>]*>"_s).match(written);
+    QVERIFY2(measurements.hasMatch(), "the saved pattern has no measurements element");
+
+    const QString version = written.section(u"<version>"_s, 1, 1).section(u"</version>"_s, 0, 0);
+    qInfo("saved measurements element: %s", qUtf8Printable(measurements.captured(0)));
+    qInfo("saved version: %s", qUtf8Printable(version));
+
+    QVERIFY2(measurements.captured(0).contains(u"sizeChartPath=\"../Basismaten/maattabel rok.vszc\""_s),
+             qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(measurements.captured(0).contains(u"sizeChartColumn=\"32\""_s),
+             qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(not measurements.captured(0).contains(u"path="_s),
+             qUtf8Printable(u"the old measurement file is still on the pattern: %1"_s.arg(measurements.captured(0))));
+    QCOMPARE(version, VPatternConverter::PatternMaxVerStr);
+
+    // And a reader accepts what was written, chart included.
+    VPatternConverter converter(savedName);
+    QCOMPARE(converter.GetFormatVersionStr(), VPatternConverter::PatternMaxVerStr);
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(converter.Convert());
+    QCOMPARE(reloaded.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(reloaded.SizeChartColumn(), u"32"_s);
+    QCOMPARE(reloaded.MPath(), QString());
+
+    // The numbers the pattern's formulas read come from the chart column, not from the file that was dropped.
+    VSizeChart chart(Unit::Cm);
+    QVERIFY(chart.AddSize(u"32"_s));
+    QVERIFY(chart.AddRow(u"rl"_s, u"ruglengte"_s));
+    QVERIFY(chart.AddRow(u"tw"_s, u"taillewijdte"_s));
+    QVERIFY(chart.AddRow(u"hw"_s, u"heupwijdte"_s));
+    QVERIFY(chart.AddRow(u"hh"_s, u"heuphoogte"_s));
+    QVERIFY(chart.AddRow(u"tu"_s, u"tailleuitname"_s));
+    chart.SetFormula(u"tu"_s, u"(hw-tw)/2"_s);
+    chart.SetValue(u"rl"_s, u"32"_s, 50.);
+    chart.SetValue(u"tw"_s, u"32"_s, 59.5);
+    chart.SetValue(u"hw"_s, u"32"_s, 84.);
+    chart.SetValue(u"hh"_s, u"32"_s, 19.);
+
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    QVERIFY2(chart.ApplyColumn(&data, u"32"_s, &error), qUtf8Printable(error));
+
+    // qmuParser caches the variable pointers of one instance, so every formula gets its own calculator.
+    const auto eval = [&data](const QString &formula)
+    {
+        Calculator calculator;
+        return calculator.EvalFormula(data.DataVariables(), formula);
+    };
+
+    QCOMPARE(eval(u"tw"_s), 59.5);
+    QCOMPARE(eval(u"hw"_s), 84.);
+    QCOMPARE(eval(u"tu"_s), 12.25);
+    QCOMPARE(eval(u"hw-tw"_s), 24.5);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The report behind this change came from a person applying a chart to a pattern saved at 0.9.6. This walks that file
+// when the machine has it, and says nothing when it does not.
+void TST_VAbstractPattern::TheMaintainersOldPatternTakesTheChart()
+{
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString source = documents + u"/Valentina/test nieuwe versie/rok testversie.val"_s;
+    const QString chartFile = documents + u"/Valentina/Basismaten/maattabel rok.vszc"_s;
+
+    if (not QFileInfo::exists(source) || not QFileInfo::exists(chartFile))
+    {
+        QSKIP("this machine does not hold the pattern the report came from");
+    }
+
+    // Work on a copy: converting a pattern leaves a reserve file next to it.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString patternFile = dir.filePath(u"rok testversie.val"_s);
+    QVERIFY(QFile::copy(source, patternFile));
+
+    QString error;
+    VPatternConverter converter(patternFile);
+    QCOMPARE(converter.GetFormatVersionStr(), u"0.9.6"_s);
+
+    const QString converted = converter.Convert();
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    {
+        QFile convertedFile(converted);
+        QVERIFY(convertedFile.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(convertedFile.readAll());
+        qInfo("converted version: %s, measurements element: %s",
+              qUtf8Printable(text.section(u"<version>"_s, 1, 1).section(u"</version>"_s, 0, 0)),
+              qUtf8Printable(QRegularExpression(u"<measurements[^>]*>"_s).match(text).captured(0)));
+    }
+
+    QVERIFY2(doc.MPath().endsWith(u"maat rok 36.vit"_s), qUtf8Printable(doc.MPath()));
+    QVERIFY(doc.SizeChartPath().isEmpty());
+
+    // What MainWindow::LoadSizeChart does, in the same order.
+    const bool promoted = doc.RecordSizeChart(u"../Basismaten/maattabel rok.vszc"_s, u"32"_s);
+    QVERIFY2(not promoted, "the document was already converted when it was opened");
+
+    QCOMPARE(doc.MPath(), QString());
+    QCOMPARE(doc.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(doc.SizeChartColumn(), u"32"_s);
+
+    const QString savedName = dir.filePath(u"rok testversie.val"_s) + u".saved"_s;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    QFile saved(savedName);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QString written = QString::fromUtf8(saved.readAll());
+    saved.close();
+
+    const QRegularExpressionMatch measurements = QRegularExpression(u"<measurements[^>]*>"_s).match(written);
+    QVERIFY(measurements.hasMatch());
+    qInfo("saved measurements element: %s", qUtf8Printable(measurements.captured(0)));
+    qInfo("saved version: %s",
+          qUtf8Printable(written.section(u"<version>"_s, 1, 1).section(u"</version>"_s, 0, 0)));
+
+    QVERIFY2(measurements.captured(0).contains(u"sizeChartPath=\"../Basismaten/maattabel rok.vszc\""_s),
+             qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(not measurements.captured(0).contains(u"path="_s), qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(written.contains(u"<version>%1</version>"_s.arg(VPatternConverter::PatternMaxVerStr)),
+             qUtf8Printable(written.section(u"<version>"_s, 0, 1)));
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(savedName);
+    QCOMPARE(reloaded.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(reloaded.SizeChartColumn(), u"32"_s);
+    QCOMPARE(reloaded.MPath(), QString());
+
+    // The numbers the pattern's own formulas ask for: its formulas use @tu, @hw and the rest of these rows.
+    VSizeChartConverter chartConverter(chartFile);
+    VSizeChart chart(Unit::Cm);
+    chart.setXMLContent(chartConverter.Convert());
+    QVERIFY2(chart.Sizes().contains(u"32"_s), qUtf8Printable(chart.Sizes().join(u", "_s)));
+
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    QVERIFY2(chart.ApplyColumn(&data, u"32"_s, &error), qUtf8Printable(error));
+
+    const auto eval = [&data](const QString &formula)
+    {
+        Calculator calculator;
+        return calculator.EvalFormula(data.DataVariables(), formula);
+    };
+
+    qInfo("row values: tw %f, hw %f, tu %f", eval(u"tw"_s), eval(u"hw"_s), eval(u"tu"_s));
+    QCOMPARE(eval(u"tw"_s), 59.5);
+    QCOMPARE(eval(u"hw"_s), 84.);
+    QCOMPARE(eval(u"tu"_s), 12.25);
+    QCOMPARE(eval(u"hw - tu"_s), 71.75);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::APatternWithoutAChartKeepsItsMeasurementFile()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+    QVERIFY(WriteOldFormatPattern(fileName));
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+    QCOMPARE(doc.GetFormatVersionStr(), u"0.9.6"_s);
+
+    // Nothing of the chart route runs: the pattern keeps the measurements it was saved with.
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    QFile saved(savedName);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QString written = QString::fromUtf8(saved.readAll());
+    saved.close();
+
+    QVERIFY2(written.contains(u"<version>0.9.6</version>"_s), qUtf8Printable(written));
+    QVERIFY2(written.contains(u"path=\"../Beginnerscursus/maat rok 36.vit\""_s), qUtf8Printable(written));
+    QVERIFY2(not written.contains(u"sizeChartPath"_s), qUtf8Printable(written));
 }
 
 //---------------------------------------------------------------------------------------------------------------------

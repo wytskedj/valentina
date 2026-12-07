@@ -920,6 +920,29 @@ void VAbstractPattern::SetSizeChartColumn(const QString &column)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VAbstractPattern::RecordSizeChart(const QString &path, const QString &column) -> bool
+{
+    // A chart is a complete set of measurements, so the file the pattern used before is not part of it any more.
+    // Leaving it behind gave the pattern two sources and kept the window title naming the old .vit.
+    SetMPath(QString());
+
+    const bool promoted = not path.isEmpty() && GetFormatVersionStr() != VPatternConverter::PatternMaxVerStr;
+
+    SetSizeChartPath(path);
+    SetSizeChartColumn(column);
+
+    if (promoted)
+    {
+        // A format that predates the chart attributes does not declare them, and a file is read back against the
+        // schema of the version it stamps, so a chart left at 0.9.6 is rejected on the next open. This is the same
+        // promotion the app performs when the person accepts the format rewrite on save.
+        setTagText(TagVersion, VPatternConverter::PatternMaxVerStr);
+    }
+
+    return promoted;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VAbstractPattern::PieceGradedSizes(quint32 pieceId) const -> QStringList
 {
     return m_gradedPieceSizes.value(pieceId);

@@ -59,6 +59,12 @@ private slots:
     void ConvertedSplinePathGetsNewAttributes();
     // The size chart a pattern takes its measurements from survives a reload, and a pattern without one reads as empty
     void SizeChartSourceRoundTrip();
+    // A chart on a pattern saved before the chart existed drops the old measurement file and lifts the version
+    void ChartOnAnOldFormatPatternIsSavedWithIt();
+    // The same pattern without a chart keeps its measurement file and its version
+    void APatternWithoutAChartKeepsItsMeasurementFile();
+    // The pattern the report came from, converted and given the chart, when this machine holds it
+    void TheMaintainersOldPatternTakesTheChart();
     // The graded size stack and its anchor point survive a reload, and a pattern without them reads as empty
     void GradedSizesRoundTrip();
     // The anchor list must hold real points only; a curve or a stale record must not end the program

@@ -188,6 +188,15 @@ public:
     void SetSizeChartColumn(const QString &column);
 
     /**
+     * @brief RecordSizeChart makes the chart the pattern's only measurement source.
+     *
+     * Clears the measurement file the pattern used before and stores the chart's path and column. A size chart is
+     * two attributes on <measurements> that an older format does not declare, so a document that carries one is
+     * written at the current version; returns true when that promotion happened, so the caller can tell the person.
+     */
+    auto RecordSizeChart(const QString &path, const QString &column) -> bool;
+
+    /**
      * @brief PieceGradedSizes the size chart columns this piece is graded in, space separated.
      *
      * The columns are stored on the piece element, because every piece is lined up on a point of its own.
