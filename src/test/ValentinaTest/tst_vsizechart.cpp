@@ -40,11 +40,16 @@
 
 #include "../../app/tape/dialogs/dialogsizechart.h"
 
+#include <QApplication>
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QHeaderView>
+#include <QInputDialog>
 #include <QSharedPointer>
 #include <QTableWidget>
 #include <QTemporaryFile>
+#include <QTimer>
 #include <QtTest>
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 4, 0)
@@ -97,6 +102,21 @@ auto TableOf(const DialogSizeChart &dialog) -> QTableWidget *
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+// The unit picker is a combo box too, so the size combo is the one that holds size headers.
+auto SizePreviewOf(const DialogSizeChart &dialog) -> QComboBox *
+{
+    const QList<QComboBox *> combos = dialog.findChildren<QComboBox *>();
+    for (QComboBox *combo : combos)
+    {
+        if (combo->findText(QStringLiteral("34")) >= 0)
+        {
+            return combo;
+        }
+    }
+    return nullptr;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto RowOf(const QTableWidget *table, const QString &rowName) -> int
 {
     for (int row = 0; row < table->rowCount(); ++row)
@@ -143,6 +163,52 @@ auto CellTooltip(const QTableWidget *table, int row, int column) -> QString
 {
     const QTableWidgetItem *item = table->item(row, column);
     return item == nullptr ? QString() : item->toolTip();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// QInputDialog::getText runs a modal loop of its own, so the answer is typed into the box while the double-click
+// that opened it is still on the stack.
+void AnswerSizeHeader(const QString &answer)
+{
+    auto *timer = new QTimer(qApp);
+    timer->setInterval(10);
+
+    auto *watchdog = new QElapsedTimer();
+    watchdog->start();
+
+    QObject::connect(timer, &QTimer::timeout, qApp,
+                     [timer, watchdog, answer]()
+                     {
+                         QInputDialog *box = nullptr;
+                         const QWidgetList widgets = QApplication::topLevelWidgets();
+                         for (QWidget *widget : widgets)
+                         {
+                             if (auto *candidate = qobject_cast<QInputDialog *>(widget);
+                                 candidate != nullptr && candidate->isVisible())
+                             {
+                                 box = candidate;
+                                 break;
+                             }
+                         }
+
+                         if (box == nullptr)
+                         {
+                             if (watchdog->elapsed() > 5000)
+                             { // Nothing will answer it, and a modal loop that is never left hangs the suite.
+                                 timer->stop();
+                                 timer->deleteLater();
+                                 delete watchdog;
+                             }
+                             return;
+                         }
+
+                         timer->stop();
+                         timer->deleteLater();
+                         delete watchdog;
+                         box->setTextValue(answer);
+                         box->accept();
+                     });
+    timer->start();
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -696,4 +762,135 @@ void TST_VSizeChart::MaintainersChartShowsTheFormulaResult()
     // describes is the synthetic chart just above, and it gives -20.25; the editor shows whichever formula is stored.
     qInfo("maattabel rok.vszc, row tu, size 32: %s", qUtf8Printable(CellText(realTable, realTu, realCol)));
     QCOMPARE(CellText(realTable, realTu, realCol), QStringLiteral("12.25"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::RenameSizeKeepsTheColumnWhereItIs()
+{
+    VSizeChart chart(Unit::Cm);
+    FillHalfWidthChart(chart);
+
+    QVERIFY(chart.RenameSize(QStringLiteral("32"), QStringLiteral("36")));
+
+    // The column did not move and it kept its numbers; the old name is gone from the sizes and from every value.
+    QCOMPARE(chart.Sizes(), QStringList({QStringLiteral("36"), QStringLiteral("34")}));
+    QVERIFY(chart.HasValue(QStringLiteral("tw"), QStringLiteral("36")));
+    QCOMPARE(chart.Value(QStringLiteral("tw"), QStringLiteral("36")), 59.5);
+    QVERIFY(not chart.HasValue(QStringLiteral("tw"), QStringLiteral("32")));
+    QCOMPARE(chart.Value(QStringLiteral("tw"), QStringLiteral("34")), 63.5);
+
+    // A formula row follows the renamed column without being told.
+    QString error;
+    const QMap<QString, qreal> values = chart.Evaluate(QStringLiteral("36"), &error);
+    QVERIFY2(error.isEmpty(), qUtf8Printable(error));
+    QCOMPARE(values.value(QStringLiteral("tu")), 29.75);
+    QVERIFY(not chart.HasValue(QStringLiteral("tu"), QStringLiteral("36")));
+
+    const QString fileName = SaveChart(&chart);
+    QVERIFY2(not fileName.isEmpty(), "The chart could not be saved.");
+
+    const QSharedPointer<VSizeChart> loaded = LoadChart(fileName);
+    QCOMPARE(loaded->Sizes(), QStringList({QStringLiteral("36"), QStringLiteral("34")}));
+    QCOMPARE(loaded->Value(QStringLiteral("tw"), QStringLiteral("36")), 59.5);
+    QCOMPARE(loaded->Value(QStringLiteral("tw"), QStringLiteral("34")), 63.5);
+
+    // A pattern that pinned sizeChartColumn="32" keeps that text and no longer finds the column: the rename is a
+    // change to the chart alone, and the pattern says so in the words it already uses for a missing size.
+    Unit const patternUnit = Unit::Cm;
+    VContainer container(nullptr, &patternUnit, VContainer::UniqueNamespace());
+    QString applyError;
+    QVERIFY(not loaded->ApplyColumn(&container, QStringLiteral("32"), &applyError));
+    QVERIFY2(applyError.contains(QStringLiteral("32")), qUtf8Printable(applyError));
+    QVERIFY2(loaded->ApplyColumn(&container, QStringLiteral("36"), &applyError), qUtf8Printable(applyError));
+
+    const QSharedPointer<VInternalVariable> width = container.GetVariable<VInternalVariable>(QStringLiteral("tw"));
+    QVERIFY(not width.isNull());
+
+    const VInternalVariable *value = width.data(); // the const pointer, so GetValue() answers a number
+    QVERIFY(qAbs(value->GetValue() - 59.5) < 0.001);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::RenameSizeRefusesBadTargets()
+{
+    VSizeChart chart(Unit::Cm);
+    FillHalfWidthChart(chart);
+
+    const QStringList before = chart.Sizes();
+
+    QVERIFY(not chart.RenameSize(QStringLiteral("32"), QString()));      // empty
+    QVERIFY(not chart.RenameSize(QStringLiteral("32"), QStringLiteral("   "))); // blank
+    QVERIFY(not chart.RenameSize(QStringLiteral("32"), QStringLiteral("34")));  // another size's name
+    QVERIFY(not chart.RenameSize(QStringLiteral("40"), QStringLiteral("40")));  // a size the chart does not hold
+    QVERIFY(not chart.RenameSize(QStringLiteral("40"), QStringLiteral("42")));  // same, with a free target
+
+    QCOMPARE(chart.Sizes(), before);
+    QCOMPARE(chart.Value(QStringLiteral("tw"), QStringLiteral("32")), 59.5);
+
+    // Renaming a size to itself is the one thing that succeeds and changes nothing.
+    QVERIFY(chart.RenameSize(QStringLiteral("32"), QStringLiteral("32")));
+    QCOMPARE(chart.Sizes(), before);
+    QCOMPARE(chart.Value(QStringLiteral("tw"), QStringLiteral("32")), 59.5);
+
+    // A header is free text: no format rule is added, so S and 32/34 are as good as a number.
+    QVERIFY(chart.RenameSize(QStringLiteral("32"), QStringLiteral("32/34")));
+    QCOMPARE(chart.Sizes(), QStringList({QStringLiteral("32/34"), QStringLiteral("34")}));
+    QCOMPARE(chart.Value(QStringLiteral("tw"), QStringLiteral("32/34")), 59.5);
+
+    // A read-only chart takes no rename, exactly as it takes no typed value.
+    chart.SetReadOnly(true);
+    QVERIFY(not chart.RenameSize(QStringLiteral("32/34"), QStringLiteral("38")));
+    QCOMPARE(chart.Sizes(), QStringList({QStringLiteral("32/34"), QStringLiteral("34")}));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VSizeChart::HeaderDoubleClickRenamesTheColumn()
+{
+    VSizeChart chart(Unit::Cm);
+    FillHalfWidthChart(chart);
+    const QString fileName = SaveChart(&chart);
+    QVERIFY2(not fileName.isEmpty(), "The chart could not be saved.");
+
+    DialogSizeChart dialog(fileName);
+    QTableWidget *table = TableOf(dialog);
+    QVERIFY(table != nullptr);
+
+    const int tu = RowOf(table, QStringLiteral("tu"));
+    QVERIFY(tu >= 0);
+
+    const int col32 = ColumnOfSize(table, QStringLiteral("32"));
+    QVERIFY2(col32 >= 0, "The size column is missing from the table.");
+    QCOMPARE(CellText(table, tu, col32), QStringLiteral("29.75"));
+
+    table->setCurrentCell(tu, col32);
+
+    QHeaderView *header = table->horizontalHeader();
+    QVERIFY(header != nullptr);
+
+    AnswerSizeHeader(QStringLiteral("36"));
+    const QPoint middleOf32(header->sectionViewportPosition(col32) + (header->sectionSize(col32) / 2),
+                            header->height() / 2);
+    QTest::mouseDClick(header->viewport(), Qt::LeftButton, Qt::NoModifier, middleOf32);
+
+    // The header carries the new name in the same column, and the old name is gone from the table.
+    const QTableWidgetItem *renamedHeader = table->horizontalHeaderItem(col32);
+    QVERIFY(renamedHeader != nullptr);
+    QCOMPARE(renamedHeader->text(), QStringLiteral("36"));
+    QCOMPARE(ColumnOfSize(table, QStringLiteral("32")), -1);
+    QCOMPARE(ColumnOfSize(table, QStringLiteral("36")), col32);
+
+    // The same column stays selected and its computed cells show the same numbers.
+    QCOMPARE(table->currentColumn(), col32);
+    QCOMPARE(table->currentRow(), tu);
+    QCOMPARE(CellText(table, tu, col32), QStringLiteral("29.75"));
+    QCOMPARE(CellText(table, tu, ColumnOfSize(table, QStringLiteral("34"))), QStringLiteral("31.75"));
+
+    // The check combo offers the new name, and shows that size's numbers.
+    QComboBox *preview = SizePreviewOf(dialog);
+    QVERIFY(preview != nullptr);
+    QVERIFY(preview->findText(QStringLiteral("36")) >= 0);
+    QVERIFY(preview->findText(QStringLiteral("32")) < 0);
+    QCOMPARE(preview->currentText(), QStringLiteral("36"));
+
+    QVERIFY(dialog.ChartFileName() == fileName);
 }

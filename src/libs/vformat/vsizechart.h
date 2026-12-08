@@ -71,6 +71,16 @@ public:
     auto AddSize(const QString &name) -> bool;
     auto RemoveSize(const QString &name) -> bool;
 
+    /**
+     * @brief RenameSize changes the header of one size column and leaves the column where it is, with its values.
+     *
+     * The header text is the key a column is stored under, both in `<size name="...">` and in every `<v size="...">`
+     * of that column, so a rename touches both and nothing else. Refused for an empty or blank target, a target
+     * another size already holds, a source the chart does not know, and a read-only chart; renaming a size to itself
+     * is a no-op that succeeds. The header stays free text: `32/34` is as valid as `S`.
+     */
+    auto RenameSize(const QString &from, const QString &to) -> bool;
+
     auto RowNames() const -> QStringList;
     auto HasRow(const QString &name) const -> bool;
     auto AddRow(const QString &name, const QString &fullName = QString(), const QString &formula = QString()) -> bool;

@@ -41,6 +41,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedPointer>
+#include <QShortcut>
 #include <QShowEvent>
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -192,6 +193,13 @@ void DialogSizeChart::InitControls()
             });
     connect(close, &QPushButton::clicked, this, &QDialog::reject);
     connect(m_table, &QTableWidget::itemChanged, this, &DialogSizeChart::ItemChanged);
+    connect(m_table->horizontalHeader(), &QHeaderView::sectionDoubleClicked, this,
+            &DialogSizeChart::RenameSizeColumn);
+
+    // A double-click on a header is not obvious to everyone, so a selected size column answers to F2 as well.
+    auto *renameSize = new QShortcut(QKeySequence(Qt::Key_F2), m_table);
+    renameSize->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(renameSize, &QShortcut::activated, this, &DialogSizeChart::RenameSelectedSize);
     connect(m_sizePreview, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             &DialogSizeChart::CurrentSizeChanged);
     connect(m_units, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -274,7 +282,7 @@ void DialogSizeChart::FillTable()
     m_readOnly->blockSignals(false);
 
     m_sizePreview->blockSignals(true);
-    const QString preview = m_sizePreview->currentData().toString();
+    const QString preview = m_sizePreview->currentText();
     m_sizePreview->clear();
     m_sizePreview->addItems(sizes);
     if (const int index = m_sizePreview->findText(preview); index >= 0)
@@ -528,6 +536,61 @@ void DialogSizeChart::RemoveSize()
 
     m_chart->RemoveSize(header);
     FillTable();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void DialogSizeChart::RenameSizeColumn(int column)
+{
+    // Name, Full name and Formula keep their meaning: only a size header is a name a person can pick freely.
+    if (m_chart->IsReadOnly() || column < ColFirstSize)
+    {
+        return;
+    }
+
+    const QString from = CurrentSizeHeader(column);
+    if (from.isEmpty())
+    {
+        return;
+    }
+
+    // The column the rename belongs to is the one that stays selected once the table is rebuilt.
+    m_table->setCurrentCell(m_table->currentRow() < 0 ? 0 : m_table->currentRow(), column);
+
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, tr("Rename size"), tr("Size header:"), QLineEdit::Normal, from,
+                                               &ok);
+    const QString to = name.trimmed();
+    if (not ok || to.isEmpty() || to == from)
+    {
+        return;
+    }
+
+    if (not m_chart->RenameSize(from, to))
+    {
+        QMessageBox::warning(this, tr("Rename size"), tr("The chart already holds a size '%1'.").arg(to));
+        return;
+    }
+
+    FillTable();
+
+    // The check combo names the size that was just renamed, so the numbers on show are the ones of that column.
+    if (const int index = m_sizePreview->findText(to); index >= 0)
+    {
+        m_sizePreview->setCurrentIndex(index);
+    }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void DialogSizeChart::RenameSelectedSize()
+{
+    const int column = m_table->currentColumn();
+    if (column < ColFirstSize)
+    { // On the three fixed columns F2 is the cell editor it always was.
+        m_table->edit(m_table->currentIndex());
+        return;
+    }
+
+    RenameSizeColumn(column);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

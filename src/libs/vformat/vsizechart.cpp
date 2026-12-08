@@ -273,6 +273,61 @@ auto VSizeChart::RemoveSize(const QString &name) -> bool
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VSizeChart::RenameSize(const QString &from, const QString &to) -> bool
+{
+    if (IsReadOnly())
+    {
+        return false;
+    }
+
+    const QString sizeName = to.simplified();
+    if (sizeName.isEmpty())
+    {
+        return false;
+    }
+
+    QDomElement size = EnsureSize(from);
+    if (size.isNull())
+    {
+        return false;
+    }
+
+    if (sizeName == from)
+    { // Nothing to change, and nothing is touched.
+        return true;
+    }
+
+    if (SizeNames().contains(sizeName))
+    {
+        return false;
+    }
+
+    // The column keeps its element, so its position among the sizes and every value under it stay where they are.
+    SetAttribute(size, AttrName, sizeName);
+
+    if (const QDomElement measurements = MeasurementsElement(); not measurements.isNull())
+    {
+        const QDomNodeList rows = measurements.elementsByTagName(TagM);
+        for (int row = 0; row < rows.count(); ++row)
+        {
+            if (QDomElement m = rows.at(row).toElement(); not m.isNull())
+            {
+                const QDomNodeList values = m.elementsByTagName(TagV);
+                for (int v = 0; v < values.count(); ++v)
+                {
+                    if (QDomElement cell = values.at(v).toElement(); cell.attribute(AttrSize) == from)
+                    {
+                        SetAttribute(cell, AttrSize, sizeName);
+                    }
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VSizeChart::MeasurementsElement() const -> QDomElement
 {
     return UniqueTag(TagMeasurements);

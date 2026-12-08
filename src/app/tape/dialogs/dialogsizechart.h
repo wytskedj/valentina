@@ -70,6 +70,9 @@ private slots:
     void RemoveRow();
     void AddSize();
     void RemoveSize();
+    // A size column's header is its key, so a rename is a document change like a typed value.
+    void RenameSizeColumn(int column);
+    void RenameSelectedSize();
     void ItemChanged(QTableWidgetItem *item);
     void Save();
     void SaveAs();

@@ -65,6 +65,13 @@ private slots:
     void CycleMarksTheCellsAndRefusesTyping();
     // The maintainer's chart: tu = (hh - tw) / 2 for size 32 is -20.25, typed as a formula and never stored.
     void MaintainersChartShowsTheFormulaResult();
+    // A size header is the column's key: renaming it keeps the column's place, its values and what its formulas
+    // compute, and the file that comes back from disk says the new name.
+    void RenameSizeKeepsTheColumnWhereItIs();
+    // Empty, another size's name, or a name the chart does not hold: nothing changes, and no file shape moves.
+    void RenameSizeRefusesBadTargets();
+    // The editor asks through a double-click on the header; the column stays selected, the combo says the new name.
+    void HeaderDoubleClickRenamesTheColumn();
 };
 
 #endif // TST_VSIZECHART_H
