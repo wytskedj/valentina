@@ -1480,8 +1480,11 @@ void VToolSeamAllowance::UpdateDetailLabel()
                                 "thread %p.",
                                 m_id,
                                 static_cast<void *>(QThread::currentThreadId()));
-                        m_dataLabel->SetPieceName(detail.GetName());
-                        m_dataLabel->UpdatePieceLabelData(info);
+                        // Only the text is built here. Touching the item would make QGraphicsScene start its
+                        // update timer from this thread ("QBasicTimer::start: Timers cannot be started from
+                        // another thread"), so the result is applied in the finished handler below.
+                        m_preparedPieceName = detail.GetName();
+                        m_preparedPieceLabel = m_dataLabel->PreparePieceLabelData(info);
                         qCDebug(vTool,
                                 "VToolSeamAllowance::UpdateDetailLabel: id=%u background label update done.",
                                 m_id);
@@ -2298,6 +2301,8 @@ VToolSeamAllowance::VToolSeamAllowance(const VToolSeamAllowanceInitData &initDat
                 }
 
                 setFlag(QGraphicsItem::ItemSendsGeometryChanges, false);
+                m_dataLabel->SetPieceName(m_preparedPieceName);
+                m_dataLabel->ApplyPieceLabelData(m_preparedPieceLabel);
                 m_dataLabel->show();
                 UpdateLabelItem(m_dataLabel, m_pieceLabelPos, m_pieceLabelAngle);
                 setFlag(QGraphicsItem::ItemSendsGeometryChanges, true);

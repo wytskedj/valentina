@@ -446,13 +446,37 @@ auto VTextGraphicsItem::IsContained(QRectF rectBB, qreal dRot, qreal &dX, qreal 
 
 //---------------------------------------------------------------------------------------------------------------------
 /**
- * @brief VTextGraphicsItem::UpdateData Updates the detail label
+ * @brief VTextGraphicsItem::PreparePieceLabelData builds the detail label text for this item without touching the
+ * item. Safe on a worker thread; see ApplyPieceLabelData for why the two steps are split.
+ */
+auto VTextGraphicsItem::PreparePieceLabelData(const VPieceLabelInfo &info) const -> VTextManager
+{
+    VTextManager text = m_tm;
+    text.UpdatePieceLabelInfo(info);
+    return text;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief VTextGraphicsItem::ApplyPieceLabelData puts a prepared text manager into the item. The GUI thread only: the
+ * geometry change below makes QGraphicsScene start its update timer, and a timer may only be started on the thread
+ * that owns the scene.
+ */
+void VTextGraphicsItem::ApplyPieceLabelData(const VTextManager &text)
+{
+    m_tm = text;
+    UpdateLogoRect();
+    UpdateBox();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief VTextGraphicsItem::UpdatePieceLabelData updates the detail label in one step. The GUI thread only; a worker
+ * prepares the text with PreparePieceLabelData and the GUI thread applies it.
  */
 void VTextGraphicsItem::UpdatePieceLabelData(const VPieceLabelInfo &info)
 {
-    m_tm.UpdatePieceLabelInfo(info);
-    UpdateLogoRect();
-    UpdateBox();
+    ApplyPieceLabelData(PreparePieceLabelData(info));
 }
 
 //---------------------------------------------------------------------------------------------------------------------

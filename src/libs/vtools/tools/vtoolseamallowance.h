@@ -255,6 +255,11 @@ private:
     bool m_patternLabelInfoStale{false};
     bool m_pieceLabelInfoStale{false};
 
+    /** @brief Piece label text prepared by the background label update (off the GUI thread) and applied by
+     * ApplyPieceLabelData() in the watcher's finished handler, on the GUI thread. */
+    VTextManager m_preparedPieceLabel{};
+    QString m_preparedPieceName{};
+
     /** @brief Geometry computed by PrepareRefreshGeometry() (off the GUI thread) and consumed by
      * ApplyBatchGeometry() (on the GUI thread). */
     VToolSeamAllowanceGeometry m_batchGeometry{};

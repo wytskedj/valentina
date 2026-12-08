@@ -45,9 +45,15 @@
 #include <QImage>
 #include <QPainter>
 #include <QGraphicsRectItem>
+#include <QGraphicsScene>
+#include <QGraphicsView>
 #include <QPolygonF>
-#include "../vwidgets/vtextgraphicsitem.h"
+#include <QTimer>
 #include <QtTest>
+#include "../vwidgets/vtextgraphicsitem.h"
+#include <atomic>
+#include <cstdio>
+#include <thread>
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -148,6 +154,7 @@ auto DarkPixels(const QImage &image, const QRectF &area) -> int
     return dark;
 }
 
+std::atomic_int g_timerWarnings{0}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 } // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -687,6 +694,112 @@ void TST_VPiece::LogoShowsUpAsDarkPixelsAboveTheFirstLine()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+// Counts the Qt warning QGraphicsScene prints when an item is changed from a thread it does not belong to.
+void TST_VPiece::TimerWarningIsDetected()
+{
+    g_timerWarnings = 0;
+    QtMessageHandler previous = qInstallMessageHandler(
+        +[](QtMsgType type, const QMessageLogContext &context, const QString &msg)
+        {
+            Q_UNUSED(type)
+            Q_UNUSED(context)
+            if (msg.contains(QStringLiteral("Timers cannot be started")))
+            {
+                ++g_timerWarnings;
+            }
+        });
+
+    QGraphicsScene scene;
+    QGraphicsView view(&scene);
+    view.resize(400, 300);
+    view.show();
+    QCoreApplication::processEvents();
+
+    QGraphicsRectItem piece;
+    piece.setRect(QRectF(0, 0, ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm)));
+    scene.addItem(&piece);
+    scene.setSceneRect(piece.boundingRect());
+
+    VTextGraphicsItem item(VTextGraphicsItem::PieceLabel, &piece);
+    item.SetFont(QFont(QStringLiteral("Arial"), 12));
+    QCoreApplication::processEvents();
+
+    std::thread worker([&item]() { item.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm)); });
+    worker.join();
+    QCoreApplication::processEvents();
+    qInstallMessageHandler(previous);
+
+    // If this stops at one, the label update can no longer reach the scene from a worker without the test seeing it.
+    QCOMPARE(g_timerWarnings.load(), 1);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The background label update builds the text on a worker thread and changes the item on the GUI thread only.
+void TST_VPiece::WorkerLabelUpdateStartsNoTimer()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    VAbstractValApplication::VApp()->SetPatternUnits(unit);
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("Rok"));
+    info.labelData.SetPartName(QStringLiteral("Voorpand"));
+    info.labelData.SetCutQuantity(2);
+    info.labelData.SetLogo(TestLogoSvg());
+    info.labelData.SetLogoFileName(QStringLiteral("logo.svg"));
+
+    g_timerWarnings = 0;
+    QtMessageHandler previous = qInstallMessageHandler(
+        +[](QtMsgType type, const QMessageLogContext &context, const QString &msg)
+        {
+            Q_UNUSED(type)
+            Q_UNUSED(context)
+            if (msg.contains(QStringLiteral("Timers cannot be started")))
+            {
+                ++g_timerWarnings;
+            }
+        });
+
+    QGraphicsScene scene;
+    QGraphicsView view(&scene);
+    view.resize(400, 300);
+    view.show();
+    QCoreApplication::processEvents();
+
+    QGraphicsRectItem piece;
+    piece.setRect(QRectF(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                         ToPixel(140, Unit::Mm)));
+    scene.addItem(&piece);
+    scene.setSceneRect(piece.boundingRect());
+    QCoreApplication::processEvents();
+
+    VTextGraphicsItem item(VTextGraphicsItem::PieceLabel, &piece);
+    item.SetFont(QFont(QStringLiteral("Arial"), 12));
+    item.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    QCoreApplication::processEvents();
+
+    // The way VToolSeamAllowance runs it: QtConcurrent::run prepares, the watcher's finished handler applies.
+    VTextManager prepared;
+    std::thread worker([&item, &info, &prepared]() { prepared = item.PreparePieceLabelData(info); });
+    worker.join();
+    item.ApplyPieceLabelData(prepared);
+    QCoreApplication::processEvents();
+    qInstallMessageHandler(previous);
+
+    QCOMPARE(g_timerWarnings.load(), 0);
+
+    // And the label really is the one the one-step call makes: same lines, same size, same picture room.
+    VTextGraphicsItem synchronous(VTextGraphicsItem::PieceLabel, &piece);
+    synchronous.SetFont(QFont(QStringLiteral("Arial"), 12));
+    synchronous.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    synchronous.UpdatePieceLabelData(info);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(item.GetTextLines(), synchronous.GetTextLines());
+    QCOMPARE(item.boundingRect(), synchronous.boundingRect());
+    QVERIFY(item.boundingRect().height() > ToPixel(40, Unit::Mm)); // the picture hangs above the text box
+}
+
 // A 0.3 cm offset line around a 10 cm square is a 10.6 cm square.
 void TST_VPiece::OffsetLineFull()
 {

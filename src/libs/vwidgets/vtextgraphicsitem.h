@@ -86,6 +86,23 @@ public:
     auto GetFontSize() const -> int;
     void SetSize(qreal fW, qreal fH);
     auto IsContained(QRectF rectBB, qreal dRot, qreal &dX, qreal &dY) const -> bool;
+    /**
+     * @brief PreparePieceLabelData builds the label text, the font size that fits it and its logo request. It touches
+     * no QGraphicsItem, so it may run on a worker thread. Apply the result with ApplyPieceLabelData.
+     */
+    auto PreparePieceLabelData(const VPieceLabelInfo &info) const -> VTextManager;
+
+    /**
+     * @brief ApplyPieceLabelData puts a text manager built by PreparePieceLabelData into the item. The GUI thread
+     * only: it changes the geometry of the item, and QGraphicsScene starts its view update timer on the thread that
+     * owns the scene. Calling this from a worker thread prints "QBasicTimer::start: Timers cannot be started from
+     * another thread" and leaves the scene updating from two threads at once.
+     */
+    void ApplyPieceLabelData(const VTextManager &text);
+
+    /**
+     * @brief UpdatePieceLabelData builds and applies the label in one step. The GUI thread only.
+     */
     void UpdatePieceLabelData(const VPieceLabelInfo &info);
     void UpdatePatternLabelData(const VPieceLabelInfo &info);
     auto GetTextLines() const -> vsizetype;

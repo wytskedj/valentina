@@ -59,6 +59,8 @@ private slots:
     void LogoHangsAboveTheFirstLine();
     void LogoIsLeftOutWhenItDoesNotFit();
     void LogoShowsUpAsDarkPixelsAboveTheFirstLine();
+    void TimerWarningIsDetected();
+    void WorkerLabelUpdateStartsNoTimer();
     void OffsetLineFull();
     void OffsetLineHiddenWithoutSeamAllowance();
     void OffsetLineInvisible();
