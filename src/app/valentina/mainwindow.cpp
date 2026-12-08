@@ -2791,7 +2791,9 @@ void MainWindow::GradePiece(quint32 pieceId)
         const quint32 anchorId = dialog.SelectedAnchor();
         const bool seamAllowance = dialog.SeamAllowance();
 
-        if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
+        if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes, doc->SizeChartColumn(),
+                                                             QFileInfo(chartPath).fileName());
+            not missing.isEmpty())
         {
             ReportGradedFailure(tr("%1 Nothing was drawn.").arg(missing));
             return;
@@ -2877,7 +2879,14 @@ auto MainWindow::GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, boo
         m_sceneDetails->addItem(overlay);
     }
 
-    overlay->SetGeometry(geometry, doc->SizeChartColumn(), seamAllowance);
+    if (not overlay->SetGeometry(geometry, doc->SizeChartColumn(), seamAllowance))
+    { // The legend names outlines; with no outline to line the other sizes up on there is nothing to name.
+        delete overlay;
+        ReportGradedFailure(tr("The size chart has no column '%1', the pattern's own size, so the graded sizes have "
+                               "nothing to be lined up on. Nothing was drawn.")
+                                .arg(doc->SizeChartColumn()));
+        return nullptr;
+    }
 
     auto *legend = new VGradedSizesLegend(overlay);
 
@@ -3029,7 +3038,9 @@ void MainWindow::ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error
         return;
     }
 
-    if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes); not missing.isEmpty())
+    if (const QString missing = VGradedSizes::CheckSizes(*chart, sizes, doc->SizeChartColumn(),
+                                                         QFileInfo(chartPath).fileName());
+        not missing.isEmpty())
     {
         if (error != nullptr)
         {
@@ -3128,7 +3139,23 @@ void MainWindow::DoGradedSizeHelper(const VCommandLinePtr &cmd)
     // The document opened on the column stored in the pattern. This run needs another one, so the column
     // is swapped in here, in a process whose document is thrown away once the geometry is written.
     QString error;
-    if (not ApplySizeChart(AbsoluteMPath(patternPath, doc->SizeChartPath()), size, &error))
+    const QString chartPath = AbsoluteMPath(patternPath, doc->SizeChartPath());
+    const QSharedPointer<VSizeChart> chart = LoadSizeChartFile(chartPath, &error);
+    if (chart.isNull())
+    {
+        Fail(error);
+        return;
+    }
+
+    // ApplySizeChart falls back to the chart's first column, so a size the chart does not hold would come back
+    // graded as that column and be written here under the requested name.
+    if (not chart->Sizes().contains(size))
+    {
+        Fail(tr("The size chart '%1' has no column '%2'.").arg(QFileInfo(chartPath).fileName(), size));
+        return;
+    }
+
+    if (not ApplySizeChart(chartPath, size, &error))
     {
         Fail(error);
         return;

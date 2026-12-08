@@ -244,8 +244,37 @@ auto PrepareWorkCopy(const QString &patternPath, const QStringList &companionFil
 } // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VGradedSizes::CheckSizes(const VSizeChart &chart, const QStringList &sizes) -> QString
+auto VGradedSizes::CheckSizes(const VSizeChart &chart, const QStringList &sizes, const QString &currentColumn,
+                              const QString &chartName) -> QString
 {
+    // The pattern's own size is not one of the sizes to draw: it is the outline the others are laid against, and
+    // the helper reads every column but the pattern's own from its own chart. A chart that lost the column the
+    // pattern was drawn at - the maintainer renamed 32 to A - leaves nothing to lay anything against, and the
+    // chosen sizes being in the chart says nothing about it.
+    if (not currentColumn.isEmpty() and not chart.Sizes().contains(currentColumn))
+    {
+        QString message;
+        if (chartName.isEmpty())
+        {
+            message =
+                QCoreApplication::translate("VGradedSizes",
+                                            "The size chart has no column '%1', the pattern's own size.")
+                    .arg(currentColumn);
+        }
+        else
+        {
+            message =
+                QCoreApplication::translate("VGradedSizes",
+                                            "The size chart '%1' has no column '%2', the pattern's own size.")
+                    .arg(chartName, currentColumn);
+        }
+
+        message += QLatin1Char('\n')
+                   + QCoreApplication::translate("VGradedSizes", "The chart holds: %1.")
+                         .arg(chart.Sizes().join(QStringLiteral(", ")));
+        return message;
+    }
+
     for (const QString &size : sizes)
     {
         // The chart is the only judge of its own rows; a pattern measurement it does not declare is left alone.

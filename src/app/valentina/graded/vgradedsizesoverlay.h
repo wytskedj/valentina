@@ -55,7 +55,15 @@ public:
     explicit VGradedSizesOverlay(QGraphicsItem *parent = nullptr);
     ~VGradedSizesOverlay() override = default;
 
-    void SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize, bool showAllowance);
+    /**
+     * @brief SetGeometry lays every other size of @p geometry against the pattern's own size @p currentSize.
+     *
+     * Returns false when @p geometry carries no @p currentSize for any piece, so there is nothing to line the other
+     * sizes up on and nothing can be drawn: the caller must not build a legend over an empty stack. The pattern's
+     * own size alone is not a failure - the piece draws it - and answers true with nothing extra to draw.
+     */
+    auto SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize, bool showAllowance)
+        -> bool;
     void Clear();
 
     /**

@@ -32,7 +32,9 @@
 
 #include <QGraphicsRectItem>
 #include <QGraphicsScene>
+#include <QImage>
 #include <QLineF>
+#include <QPainter>
 #include <QPolygonF>
 #include <QtTest>
 
@@ -327,3 +329,59 @@ void TST_VGradedSizesOverlay::StylesFollowTheHelperOrder()
     QCOMPARE(overlay.PlacedPenStyle(QStringLiteral("3")), std::optional<Qt::PenStyle>(VGradedGeometry::VGradedSizePenStyle(2)));
 }
 
+//---------------------------------------------------------------------------------------------------------------------
+// The maintainer's own files: the chart was given A to G while the pattern still says its own size is 32, so the
+// geometry the helper returned holds A to G and not one line for 32. Nothing can be laid against nothing, and the
+// window must not answer that with a legend over an empty drawing.
+void TST_VGradedSizesOverlay::NoLineForTheOwnSizeDrawsNoStack()
+{
+    VGradedSizesOverlay overlay;
+
+    const QVector<VGradedSizeGeometry> geometry = {Stack(QPointF(0, 0), QStringLiteral("A"), false),
+                                                   Stack(QPointF(20, 0), QStringLiteral("B"), false),
+                                                   Stack(QPointF(40, 0), QStringLiteral("C"), false)};
+    QVERIFY2(not overlay.SetGeometry(geometry, QStringLiteral("32"), false),
+             "A stack without the pattern's own size has to refuse to draw.");
+
+    // Nothing to draw means nothing to name: no box, no stroke, nothing for a legend to explain.
+    QVERIFY(overlay.boundingRect().isNull());
+    QVERIFY(not overlay.PlacedPenStyle(QStringLiteral("B")).has_value());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VGradedSizesOverlay::AStackWithTheOwnSizeIsDrawn()
+{
+    VGradedSizesOverlay overlay;
+
+    // Size 2 sits 20 to the right of the pattern's own anchor, so it is drawn 20 to the left of it.
+    const QVector<VGradedSizeGeometry> geometry = {Stack(QPointF(0, 0), QStringLiteral("1"), false),
+                                                   Stack(QPointF(20, 0), QStringLiteral("2"), false)};
+    QVERIFY2(overlay.SetGeometry(geometry, QStringLiteral("1"), false),
+             "A stack that carries the pattern's own size has to draw.");
+
+    const QRectF box = overlay.boundingRect();
+    QVERIFY2(not box.isEmpty(), "The drawn stack has a box of its own.");
+
+    QImage paper(QSize(qRound(box.width()) + 4, qRound(box.height()) + 4), QImage::Format_ARGB32_Premultiplied);
+    paper.fill(Qt::white);
+    {
+        QPainter painter(&paper);
+        painter.translate(-box.topLeft() + QPointF(2, 2));
+        overlay.paint(&painter, nullptr, nullptr);
+    }
+
+    qsizetype inked = 0;
+    for (int y = 0; y < paper.height(); ++y)
+    {
+        for (int x = 0; x < paper.width(); ++x)
+        {
+            if (paper.pixelColor(x, y) != QColor(Qt::white))
+            {
+                ++inked;
+            }
+        }
+    }
+
+    qInfo("stack box %s, inked pixels %lld", qUtf8Printable(RectText(box)), static_cast<long long>(inked));
+    QVERIFY2(inked > 0, "The stack answered that it drew, so its paint has to put ink on the page.");
+}

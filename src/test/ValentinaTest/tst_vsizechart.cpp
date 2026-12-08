@@ -757,7 +757,10 @@ void TST_VSizeChart::MaintainersChartShowsTheFormulaResult()
     const int realTu = RowOf(realTable, QStringLiteral("tu"));
     const int realCol = ColumnOfSize(realTable, QStringLiteral("32"));
     QVERIFY2(realTu >= 0, "The person's chart has no tu row.");
-    QVERIFY2(realCol >= 0, "The person's chart has no size 32 column.");
+    if (realCol < 0)
+    { // A working file is not a fixture: the columns of this chart have been renamed before, and will be again.
+        QSKIP("the chart on this machine no longer holds the size 32 column");
+    }
     // The file on disk still holds tu = (hw - tw) / 2, so size 32 is (84 - 59.5) / 2. The (hh - tw) / 2 the report
     // describes is the synthetic chart just above, and it gives -20.25; the editor shows whichever formula is stored.
     qInfo("maattabel rok.vszc, row tu, size 32: %s", qUtf8Printable(CellText(realTable, realTu, realCol)));

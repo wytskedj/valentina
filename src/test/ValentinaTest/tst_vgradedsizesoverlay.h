@@ -47,6 +47,10 @@ private slots:
     void MarksArePartOfTheDrawing();
     // The pattern's own size is drawn by the piece, so a stack of one size alone draws nothing.
     void CurrentSizeAloneDrawsNothing();
+    // A stack that has no line for the pattern's own size cannot be lined up at all: it says so and stays empty.
+    void NoLineForTheOwnSizeDrawsNoStack();
+    // A stack that does have the own size is drawn, so its box is real and its paint puts ink on the page.
+    void AStackWithTheOwnSizeIsDrawn();
     // A size draws with the dash the legend gives it: the helper's own order, own size included.
     void StylesFollowTheHelperOrder();
     // The legend explains the outlines, so it stands beside the piece and never on it, and it travels with the piece.

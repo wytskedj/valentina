@@ -108,8 +108,8 @@ void VGradedSizesOverlay::Clear()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize,
-                                      bool showAllowance)
+auto VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geometry, const QString &currentSize,
+                                      bool showAllowance) -> bool
 {
     prepareGeometryChange();
 
@@ -136,7 +136,7 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
     if (currentAnchors.isEmpty())
     { // Without the pattern's own size there is nothing to line the other sizes up on.
         update();
-        return;
+        return false;
     }
 
     m_sizes.reserve(geometry.size());
@@ -244,6 +244,7 @@ void VGradedSizesOverlay::SetGeometry(const QVector<VGradedSizeGeometry> &geomet
     }
 
     update();
+    return true;
 }
 
 //---------------------------------------------------------------------------------------------------------------------

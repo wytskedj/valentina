@@ -109,6 +109,8 @@ VTestApp {
         "tst_vgradedpiecedialog.h",
         "tst_vgradedsizesoverlay.cpp",
         "tst_vgradedsizesoverlay.h",
+        "tst_vgradedsizesengine.cpp",
+        "tst_vgradedsizesengine.h",
         "tst_vdomdocument.cpp",
         "tst_vdomdocument.h",
         "tst_vasyncfileio.cpp",
@@ -189,6 +191,8 @@ VTestApp {
             "vgradedpiecedialog.h",
             "vgradedsizesoverlay.cpp",
             "vgradedsizesoverlay.h",
+            "vgradedsizesengine.cpp",
+            "vgradedsizesengine.h",
             "vgradedgeometry.cpp",
             "vgradedgeometry.h"
         ]

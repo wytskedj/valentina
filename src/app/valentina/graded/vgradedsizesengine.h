@@ -54,8 +54,15 @@ namespace VGradedSizes
  * chart declares are judged: a measurement it never heard of keeps whatever the pattern holds for it, so it is
  * not an error. The text is one line, ready for the status bar; empty means every chosen size can be drawn. This
  * is the one place the rule lives, used by the piece dialog and by the layout.
+ *
+ * @p currentColumn is the size chart column the pattern itself is drawn at. It is judged first, because it is the
+ * outline every other size is lined up on: a chart that holds A to G while the pattern still says `32` cannot
+ * grade at all, and the chosen sizes being present in the chart would not have caught it. An empty
+ * @p currentColumn means the pattern carries no column and is not judged. @p chartName, when given, is the file
+ * name the message names. The first line is meant for the status bar; a second line lists the chart's columns.
  */
-auto CheckSizes(const VSizeChart &chart, const QStringList &sizes) -> QString;
+auto CheckSizes(const VSizeChart &chart, const QStringList &sizes, const QString &currentColumn,
+                const QString &chartName = QString()) -> QString;
 
 /**
  * @brief GeometryForCurrentSize reads the seeded geometry out of a parsed pattern. Only a process

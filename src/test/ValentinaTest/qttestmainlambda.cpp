@@ -67,6 +67,7 @@
 #include "tst_vsizechart.h"
 #include "tst_vgradedpiecedialog.h"
 #include "tst_vgradedsizesoverlay.h"
+#include "tst_vgradedsizesengine.h"
 #include "tst_vpiece.h"
 #include "tst_vpointf.h"
 #include "tst_vaccounttoken.h"
@@ -164,6 +165,7 @@ auto main(int argc, char **argv) -> int
     ASSERT_TEST(new TST_VSizeChart());
     ASSERT_TEST(new TST_VGradedPieceDialog());
     ASSERT_TEST(new TST_VGradedSizesOverlay());
+    ASSERT_TEST(new TST_VGradedSizesEngine());
     ASSERT_TEST(new TST_VDomDocument());
     ASSERT_TEST(new TST_VLockGuard());
     ASSERT_TEST(new TST_VCommonSettings());

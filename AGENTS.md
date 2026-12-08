@@ -135,6 +135,13 @@ A chart row cannot name a custom measurement: `VSizeChart::IsValidRowName` accep
 
 A size column's header is its key, not a label: the column is `<size name="32"/>` and each of its numbers is a `<v size="32">` under `<m>`, so a rename has to rewrite both. `VSizeChart::RenameSize` (`src/libs/vformat/vsizechart.cpp`) changes the attribute on the `<size>` element and on every `<v>` that carries the old name, which leaves the column at its position with its values and with whatever its formula rows compute; `RemoveSize` plus `AddSize` would move it to the end. The editor offers the rename on a double-click on the header and on F2 over a selected size column (`DialogSizeChart::RenameSizeColumn`). A pattern that stored `sizeChartColumn="32"` keeps that text, and after the rename `ApplyColumn` refuses with "The chart has no size column '32'.": a rename is a change to the chart alone. `VInternalVariable::GetValue()` has a const overload that returns `qreal` and a non-const one that returns `qreal *`, so a test holds the variable as `const VInternalVariable *` before comparing a number.
 
+A chart from the same folder is the same problem one step worse: its rows and columns are edited between runs.
+`TST_VSizeChart::MaintainersChartShowsTheFormulaResult`,
+`TST_VAbstractPattern::TheChartFeedsTheCustomMeasurementsThePatternNames` and
+`TST_VAbstractPattern::TheMaintainersOldPatternTakesTheChart` therefore skip, rather than fail, when that chart no
+longer holds the `32` column they read. The columns were renamed to A to G and all three went red in one run with no
+code change behind it. Keep the fixture half of such a test in the test and let only the real-file half skip.
+
 A test that reads a pattern out of the maintainer's Documents folder reads a working file, not a fixture. The person saves it in the current format as soon as a fix works, so `TST_VAbstractPattern::TheMaintainersOldPatternTakesTheChart` broke with no code change behind it: the file had become 1.2.6 and the test still asked for 0.9.6. It now takes the copy the editor leaves beside it (`rok testversie(v0.9.6).val.bak`) and skips when neither is old. Assert on what the test converts, never on what the person happens to have saved.
 
 ## Operations, names, and undo
