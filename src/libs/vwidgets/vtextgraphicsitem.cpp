@@ -295,12 +295,7 @@ void VTextGraphicsItem::SetSVGFontPointSize(int pointSize)
 //---------------------------------------------------------------------------------------------------------------------
 auto VTextGraphicsItem::boundingRect() const -> QRectF
 {
-    if (m_logoRect.isNull())
-    {
-        return m_rectBoundingBox;
-    }
-
-    return m_rectBoundingBox.united(m_logoRect);
+    return m_rectBoundingBox;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -314,14 +309,15 @@ void VTextGraphicsItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
 {
     Q_UNUSED(widget)
     Q_UNUSED(option)
-    painter->fillRect(m_rectBoundingBox, VSceneStylesheet::PatternPieceStyle().LabelBackgroundColor());
+    // The piece label is text on the pattern and nothing behind it. The pattern label keeps the pale block it always
+    // had: the same line used to fill both, and only the piece label loses it.
+    if (m_itemType != PieceLabel)
+    {
+        painter->fillRect(m_rectBoundingBox, VSceneStylesheet::PatternPieceStyle().LabelBackgroundColor());
+    }
+
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter->setPen(VSceneStylesheet::PatternPieceStyle().LabelTextColor());
-
-    if (not m_logoRect.isNull())
-    {
-        m_tm.GetLogo().Paint(painter, m_logoRect);
-    }
 
     PaintLabel(painter);
 
@@ -397,7 +393,6 @@ void VTextGraphicsItem::SetSize(qreal fW, qreal fH)
 void VTextGraphicsItem::Update()
 {
     CorrectLabel();
-    UpdateLogoRect();
     UpdateBox();
 }
 
@@ -465,7 +460,6 @@ auto VTextGraphicsItem::PreparePieceLabelData(const VPieceLabelInfo &info) const
 void VTextGraphicsItem::ApplyPieceLabelData(const VTextManager &text)
 {
     m_tm = text;
-    UpdateLogoRect();
     UpdateBox();
 }
 
@@ -480,21 +474,6 @@ void VTextGraphicsItem::UpdatePieceLabelData(const VPieceLabelInfo &info)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void VTextGraphicsItem::UpdateLogoRect()
-{
-    prepareGeometryChange();
-    m_logoRect = QRectF();
-
-    if (m_itemType != PieceLabel || not m_tm.HasLogo())
-    {
-        return;
-    }
-
-    // The picture hangs above the label box and may not leave the piece it belongs to.
-    const QRectF pieceRect = parentItem() != nullptr ? parentItem()->boundingRect() : QRectF();
-    m_logoRect = m_tm.PieceLabelLogoRect(m_rectBoundingBox, pieceRect);
-}
-
 //---------------------------------------------------------------------------------------------------------------------
 /**
  * @brief VTextGraphicsItem::UpdateData Updates the pattern label

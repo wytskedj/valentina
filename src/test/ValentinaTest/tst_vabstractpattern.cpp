@@ -1012,8 +1012,9 @@ void TST_VAbstractPattern::APatternWithoutAChartKeepsItsMeasurementFile()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-// The four hand-filled fields and the picture are written by the piece writer and read back unchanged, and the file
-// validates against the schema it stamps.
+// The hand-filled label fields are written by the piece writer and read back unchanged, the file validates against the
+// schema it stamps, and the picture and the interfacing flag it used to carry are neither written nor needed to open
+// an older file.
 void TST_VAbstractPattern::PieceLabelFormRoundTrip()
 {
     QTemporaryFile file;
@@ -1036,17 +1037,11 @@ void TST_VAbstractPattern::PieceLabelFormRoundTrip()
     TestDoc doc;
     doc.setXMLContent(fileName);
 
-    const QByteArray logoSvg = QByteArrayLiteral("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg' "
-                                                 "width='180' height='90'><rect width='180' height='90'/></svg>");
-
     VPiece piece;
     piece.SetName(QStringLiteral("Front"));
     piece.GetPieceLabelData().SetPatternName(QStringLiteral("Rok"));
     piece.GetPieceLabelData().SetPartName(QStringLiteral("Voorpand"));
     piece.GetPieceLabelData().SetCutQuantity(2);
-    piece.GetPieceLabelData().SetInterfacing(true);
-    piece.GetPieceLabelData().SetLogo(logoSvg);
-    piece.GetPieceLabelData().SetLogoFileName(QStringLiteral("logo.svg"));
 
     QDomElement detail = doc.createElement(VAbstractPattern::TagDetail);
     doc.SetAttribute(detail, VDomDocument::AttrId, static_cast<quint32>(9));
@@ -1069,23 +1064,19 @@ void TST_VAbstractPattern::PieceLabelFormRoundTrip()
     QVERIFY2(VDomDocument::ValidateXMLData(VPatternConverter::CurrentSchema, saved, fileName, error),
              qUtf8Printable(error));
 
-    // The piece writer names the attributes the reader looks for.
+    // The piece writer names the fields the reader looks for.
     const QDomElement data = detail.firstChildElement(VAbstractPattern::TagData);
     QVERIFY(not data.isNull());
     QCOMPARE(data.attribute(VAbstractPattern::AttrPatternName), QStringLiteral("Rok"));
     QCOMPARE(data.attribute(VAbstractPattern::AttrPartName), QStringLiteral("Voorpand"));
     QCOMPARE(data.attribute(VAbstractPattern::AttrCutQuantity), QStringLiteral("2"));
-    QCOMPARE(data.attribute(VAbstractPattern::AttrInterfacing), QStringLiteral("true"));
-    QVERIFY(not data.hasAttribute(VAbstractPattern::AttrShowLogo)); // true is the default and is not written
 
-    // The picture comes back byte for byte, with its file name.
-    QString logoFileName;
-    const QByteArray logoData =
-        doc.GetLabelLogo(data, &logoFileName); // NOLINT(clang-diagnostic-unused-result)
-    QCOMPARE(logoData, logoSvg);
-    QCOMPARE(logoFileName, QStringLiteral("logo.svg"));
+    // Nothing writes the interfacing flag or the picture any more, and a label with nothing filled in writes no form
+    // attributes at all, so an untouched piece keeps its old file shape.
+    QVERIFY(not data.hasAttribute(VAbstractPattern::AttrInterfacing));
+    QVERIFY(not data.hasAttribute(QStringLiteral("showLogo")));
+    QVERIFY(data.firstChildElement(QStringLiteral("logo")).isNull());
 
-    // A label with nothing filled in writes no form attributes at all, so an untouched piece keeps its old file shape.
     VPiece plain;
     plain.SetName(QStringLiteral("Back"));
     QDomElement plainDetail = doc.createElement(VAbstractPattern::TagDetail);
@@ -1099,7 +1090,41 @@ void TST_VAbstractPattern::PieceLabelFormRoundTrip()
     QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrPartName));
     QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrCutQuantity));
     QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrInterfacing));
-    QVERIFY(plainData.firstChildElement(VDomDocument::TagLogo).isNull());
+    QVERIFY(plainData.firstChildElement(QStringLiteral("logo")).isNull());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A pattern saved while the label could carry a picture declares showLogo and a <logo> child. The 1.2.7 schema still
+// declares them, so that file validates and opens; the reader (VPattern::ParsePieceDataTag) reads the three label
+// fields and drops the rest.
+void TST_VAbstractPattern::AnOldLabelWithAPictureStillOpens()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><data letter='' annotation=''"
+                                           " patternName='Rok' partName='Voorpand' cutQuantity='2'"
+                                           " interfacing='true' showLogo='false'>"
+                                           "<line text='Rok' bold='false' italic='false' alignment='0' sfIncrement='0'/>"
+                                           "<logo fileName='logo.svg'>&lt;svg xmlns='http://www.w3.org/2000/svg'/&gt;</logo>"
+                                           "</data><nodes><node idObject='5' type='NodePoint'/></nodes></detail>"
+                                           "</details></draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    QString error;
+    QVERIFY2(VDomDocument::ValidateXMLData(VPatternConverter::CurrentSchema, content.toUtf8(), fileName, error),
+             qUtf8Printable(error));
 }
 
 //---------------------------------------------------------------------------------------------------------------------

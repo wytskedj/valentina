@@ -363,14 +363,6 @@ public:
 
     void SetGrainline(const VPieceGrainline &grainline);
 
-    /**
-     * @brief CreateLabelLogoItem builds the picture a piece label carries above the first line of its text. It
-     * returns nullptr when the picture does not fit: a label box narrower than the picture, no room above the first
-     * line, or a picture that would leave the piece. A layout, a sheet and Puzzle all use it, so the label looks the
-     * same in each.
-     */
-    Q_REQUIRED_RESULT auto CreateLabelLogoItem(QGraphicsItem *parent, const QVector<QPointF> &labelShape,
-                                               const VTextManager &tm) const -> QGraphicsItem *;
 
 private:
     QSharedDataPointer<VLayoutPieceData> d;

@@ -69,8 +69,7 @@ public:
     void Update() override;
 
     /**
-     * @brief boundingRect is the text box, and the logo above it when the label carries one. A piece label with a
-     * logo is taller than the same label without one, so whatever draws the item leaves room for the picture.
+     * @brief boundingRect is the box the label text takes.
      */
     auto boundingRect() const -> QRectF override;
 
@@ -87,7 +86,7 @@ public:
     void SetSize(qreal fW, qreal fH);
     auto IsContained(QRectF rectBB, qreal dRot, qreal &dX, qreal &dY) const -> bool;
     /**
-     * @brief PreparePieceLabelData builds the label text, the font size that fits it and its logo request. It touches
+     * @brief PreparePieceLabelData builds the label text and the font size that fits it. It touches
      * no QGraphicsItem, so it may run on a worker thread. Apply the result with ApplyPieceLabelData.
      */
     auto PreparePieceLabelData(const VPieceLabelInfo &info) const -> VTextManager;
@@ -121,7 +120,6 @@ private:
     double m_dRotation{0};
     double m_dAngle{0};
     QRectF m_rectResize{};
-    QRectF m_logoRect{};
     VTextManager m_tm{};
     QString m_pieceName{};
     ItemType m_itemType{Unknown};
@@ -147,7 +145,6 @@ private:
     void hoverMoveEvent(QGraphicsSceneHoverEvent *pHE) override;
 
     void UpdateBox();
-    void UpdateLogoRect();
     void CorrectLabel();
 
     auto ProcessTextLine(

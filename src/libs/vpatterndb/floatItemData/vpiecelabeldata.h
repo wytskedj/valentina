@@ -108,20 +108,7 @@ public:
     auto GetCutQuantity() const -> quint16;
     void SetCutQuantity(quint16 val);
 
-    auto IsInterfacing() const -> bool;
-    void SetInterfacing(bool val);
-
-    /** @brief IsLogoVisible is true when an image is stored and the check box that shows it is ticked. */
-    auto IsLogoVisible() const -> bool;
-    auto ShowLogo() const -> bool;
-    void SetShowLogo(bool val);
-
-    /** @brief GetLogo the image bytes exactly as they were read from the chosen file. */
-    auto GetLogo() const -> QByteArray;
-    void SetLogo(const QByteArray &data);
-    auto GetLogoFileName() const -> QString;
-    void SetLogoFileName(const QString &name);
-
+    // The label is text only. A pattern may still declare an interfacing flag and a picture; the reader drops them.
     /** @brief HasFilledField is true when the label is drawn from the form instead of the template. */
     auto HasFilledField() const -> bool;
 

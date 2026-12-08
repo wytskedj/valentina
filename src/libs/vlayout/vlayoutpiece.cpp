@@ -77,7 +77,6 @@
 #include "vgraphicsfillitem.h"
 #include "vlayoutdef.h"
 #include "vlayoutpiece_p.h"
-#include "vpiecelabelimage.h"
 #include "vtextmanager.h"
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
@@ -2451,42 +2450,9 @@ void VLayoutPiece::CreateLabelStrings(QGraphicsItem *parent, const QVector<QPoin
     {
         LabelStringsOutlineFont(parent, labelShape, tm, textAsPaths);
     }
-
-    CreateLabelLogoItem(parent, labelShape, tm);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VLayoutPiece::CreateLabelLogoItem(QGraphicsItem *parent, const QVector<QPointF> &labelShape,
-                                       const VTextManager &tm) const -> QGraphicsItem *
-{
-    if (parent == nullptr || labelShape.count() <= 2 || not tm.HasLogo())
-    {
-        return nullptr;
-    }
-
-    const qreal dW = QLineF(labelShape.at(0), labelShape.at(1)).length();
-    const qreal dH = QLineF(labelShape.at(1), labelShape.at(2)).length();
-    const qreal angle = -QLineF(labelShape.at(0), labelShape.at(1)).angle();
-
-    // The label box lives in its own coordinates; the piece outline is the room the picture has to stay in.
-    const QTransform labelMatrix = LineMatrix(labelShape.at(0), angle, QPointF(), dW);
-    const QTransform labelToPiece = labelMatrix * GetMatrix().inverted();
-
-    QVector<QPointF> contour;
-    CastTo(d->m_contour, contour);
-    const QRectF pieceInLabel = labelToPiece.inverted().mapRect(VLayoutPiece::BoundingRect(contour));
-
-    const QRectF logoRect = tm.PieceLabelLogoRect(QRectF(0, 0, dW, dH), pieceInLabel);
-    if (logoRect.isNull())
-    {
-        return nullptr;
-    }
-
-    auto *item = new VGraphicsLabelLogoItem(tm.GetLogo(), logoRect, parent);
-    item->setTransform(labelMatrix);
-    return item;
-}
-
 //---------------------------------------------------------------------------------------------------------------------
 void VLayoutPiece::CreateGrainlineItem(QGraphicsItem *parent) const
 {

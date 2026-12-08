@@ -52,13 +52,13 @@ private slots:
     void PieceMaterialSelection();
     void PieceMaterialPlaceholder();
 
-    // The hand-filled label: four lines in the order a pattern maker writes them, and the picture above the first.
+    // The hand-filled label: values only, in the order a pattern maker writes them, on a block of nothing.
     void SimpleLabelLinesInOrder();
+    void TheCutCountIsWrittenEvenWhenItIsOne();
     void EmptyFormDrawsNothing();
     void TemplateStillDrawsWhenTheFormIsEmpty();
-    void LogoHangsAboveTheFirstLine();
-    void LogoIsLeftOutWhenItDoesNotFit();
-    void LogoShowsUpAsDarkPixelsAboveTheFirstLine();
+    void PieceLabelHasNoBackgroundFill();
+    void TheStoredFontSizeChangesTheDrawnText();
     void TimerWarningIsDetected();
     void WorkerLabelUpdateStartsNoTimer();
     void OffsetLineFull();

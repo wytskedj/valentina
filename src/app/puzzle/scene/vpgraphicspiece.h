@@ -128,7 +128,6 @@ private:
     VGraphicsFillItem *m_grainlineItem{nullptr};
     QVector<QGraphicsPathItem *> m_labelPathItems{};
     QVector<QGraphicsSimpleTextItem *> m_labelTextItems{};
-    QVector<QGraphicsItem *> m_labelLogoItems{};
     QGraphicsSimpleTextItem *m_foldLineLabelText{nullptr};
 
     void InitLabels();

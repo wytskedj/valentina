@@ -1413,12 +1413,8 @@ auto VPattern::ParsePieceDataTag(const QDomElement &domElement, VPieceLabelData 
     ppData.SetPatternName(GetParametrEmptyString(domElement, AttrPatternName));
     ppData.SetPartName(GetParametrEmptyString(domElement, AttrPartName));
     ppData.SetCutQuantity(static_cast<quint16>(GetParametrUInt(domElement, AttrCutQuantity, QStringLiteral("1"))));
-    ppData.SetInterfacing(GetParametrBool(domElement, AttrInterfacing, falseStr));
-    ppData.SetShowLogo(GetParametrBool(domElement, AttrShowLogo, trueStr));
-
-    QString logoFileName;
-    ppData.SetLogo(GetLabelLogo(domElement, &logoFileName));
-    ppData.SetLogoFileName(logoFileName);
+    // The label is text only. A pattern saved while it could carry a picture and an interfacing flag still declares
+    // `interfacing`, `showLogo` and a `<logo>` child; the 1.2.7 schema keeps them and the reader drops them here.
     return ppData;
 }
 

@@ -139,7 +139,6 @@ const QString VAbstractPattern::AttrPatternName = QStringLiteral("patternName");
 const QString VAbstractPattern::AttrPartName = QStringLiteral("partName");
 const QString VAbstractPattern::AttrCutQuantity = QStringLiteral("cutQuantity");
 const QString VAbstractPattern::AttrInterfacing = QStringLiteral("interfacing");
-const QString VAbstractPattern::AttrShowLogo = QStringLiteral("showLogo");
 const QString VAbstractPattern::AttrBufferVisible = QStringLiteral("bufferVisible");
 const QString VAbstractPattern::AttrBufferWidth = QStringLiteral("bufferWidth");
 const QString VAbstractPattern::AttrOnFold = QStringLiteral("onFold");

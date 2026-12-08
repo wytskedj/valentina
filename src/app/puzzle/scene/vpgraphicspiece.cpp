@@ -384,11 +384,9 @@ void VPGraphicsPiece::InitLabels()
 {
     qDeleteAll(m_labelPathItems);
     qDeleteAll(m_labelTextItems);
-    qDeleteAll(m_labelLogoItems);
 
     m_labelPathItems.clear();
     m_labelTextItems.clear();
-    m_labelLogoItems.clear();
 
     VPPiecePtr const piece = m_piece.toStrongRef();
     if (piece.isNull())
@@ -590,15 +588,6 @@ void VPGraphicsPiece::InitPieceLabel(const QVector<QPointF> &labelShape, const V
     else
     {
         InitPieceLabelOutlineFont(labelShape, tm);
-    }
-
-    // The pattern label has no picture; the piece label asks for one through its text manager.
-    if (VPPiecePtr const piece = m_piece.toStrongRef(); not piece.isNull())
-    {
-        if (QGraphicsItem *logo = piece->CreateLabelLogoItem(this, labelShape, tm); logo != nullptr)
-        {
-            m_labelLogoItems.append(logo);
-        }
     }
 }
 

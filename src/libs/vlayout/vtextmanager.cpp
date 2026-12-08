@@ -271,9 +271,11 @@ auto operator<<(QDataStream &dataStream, const VTextManager &data) -> QDataStrea
     dataStream << data.m_svgFontPointSize;
 
     // Added in classVersion = 3
-    dataStream << data.m_logoData;
-    dataStream << data.m_logoFileName;
-    dataStream << data.m_showLogo;
+    // classVersion = 3 carried the label picture. The label is text only now; the three slots stay so a layout file
+    // written while the picture existed still reads, and they are always empty.
+    dataStream << QByteArray();
+    dataStream << QString();
+    dataStream << false;
 
     return dataStream;
 }
@@ -317,12 +319,13 @@ auto operator>>(QDataStream &dataStream, VTextManager &data) -> QDataStream &
 
     if (actualClassVersion >= 3)
     {
-        dataStream >> data.m_logoData;
-        dataStream >> data.m_logoFileName;
-        dataStream >> data.m_showLogo;
+        QByteArray droppedLogoData; // classVersion = 3 fields, read and dropped; see the writer
+        QString droppedLogoFileName;
+        bool droppedShowLogo = false;
+        dataStream >> droppedLogoData;
+        dataStream >> droppedLogoFileName;
+        dataStream >> droppedShowLogo;
     }
-
-    data.m_logo = VPieceLabelImage(data.m_logoData, data.m_logoFileName);
 
     return dataStream;
 }
@@ -952,11 +955,10 @@ auto VTextManager::GetLabelSourceLines(int width, const VSvgFont &font, qreal pe
 void VTextManager::UpdatePieceLabelInfo(const VPieceLabelInfo &info)
 {
     m_liLines.clear();
-    SetLogo(info.labelData.GetLogo(), info.labelData.GetLogoFileName(), info.labelData.ShowLogo());
 
     // The hand-filled label replaces the template: a pattern that carries both is one the user filled in after it had
     // a template, and the form is what the field shows.
-    if (info.labelData.HasFilledField() || HasLogo())
+    if (info.labelData.HasFilledField())
     {
         m_liLines = SimpleLabelLines(info.labelData);
         return;
@@ -990,60 +992,21 @@ auto VTextManager::SimpleLabelLines(const VPieceLabelData &data) -> QVector<Text
         lines.append(line);
     };
 
-    // The words are the ones the pattern maker writes on the label, in that order. An empty field loses its line.
+    // Values only: the pattern maker knows what the lines are, so no field name is printed. An empty field loses its
+    // line, and the cut count is always written, also when it is one.
     if (not data.GetPatternName().isEmpty())
     {
-        Add(tr("Patroon: %1").arg(data.GetPatternName()));
+        Add(data.GetPatternName());
     }
 
     if (not data.GetPartName().isEmpty())
     {
-        Add(tr("Deel: %1").arg(data.GetPartName()));
+        Add(data.GetPartName());
     }
 
-    if (data.GetCutQuantity() != 1)
-    {
-        Add(tr("Knippen: %1x").arg(data.GetCutQuantity()));
-    }
-
-    if (data.IsInterfacing())
-    {
-        Add(tr("Verstevigen: ja"));
-    }
+    Add(tr("%1 keer knippen").arg(data.GetCutQuantity()));
 
     return lines;
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-void VTextManager::SetLogo(const QByteArray &data, const QString &fileName, bool show)
-{
-    m_logoData = data;
-    m_logoFileName = fileName;
-    m_showLogo = show;
-    m_logo = VPieceLabelImage(m_logoData, m_logoFileName);
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VTextManager::HasLogo() const -> bool
-{
-    return m_showLogo && m_logo.IsValid();
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VTextManager::GetLogo() const -> const VPieceLabelImage &
-{
-    return m_logo;
-}
-
-//---------------------------------------------------------------------------------------------------------------------
-auto VTextManager::PieceLabelLogoRect(const QRectF &labelRect, const QRectF &pieceRect) const -> QRectF
-{
-    if (not HasLogo())
-    {
-        return {};
-    }
-
-    return ::PieceLabelLogoRect(m_logo, labelRect, pieceRect);
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -1053,7 +1016,6 @@ auto VTextManager::PieceLabelLogoRect(const QRectF &labelRect, const QRectF &pie
 void VTextManager::UpdatePatternLabelInfo(const VPieceLabelInfo &info)
 {
     m_liLines.clear();
-    SetLogo({}, {}, false); // a pattern label has no room for a picture
 
     QVector<VLabelTemplateLine> lines = info.patternLabelTemplate;
     if (lines.isEmpty())

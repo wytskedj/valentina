@@ -89,12 +89,10 @@ public:
     static const QString AttrItalic;
     static const QString AttrAlignment;
     static const QString AttrFSIncrement;
-    static const QString AttrLogoFileName;
 
     static const QString TagVersion;
     static const QString TagUnit;
     static const QString TagLine;
-    static const QString TagLogo;
 
     explicit VDomDocument(QObject *parent = nullptr);
     ~VDomDocument() override = default;
@@ -142,12 +140,6 @@ public:
     auto GetLabelTemplate(const QDomElement &element) const -> QVector<VLabelTemplateLine>;
     void SetLabelTemplate(QDomElement &element, const QVector<VLabelTemplateLine> &lines);
 
-    /**
-     * @brief GetLabelLogo reads the picture a piece label carries. An SVG document is stored as it is, so it stays
-     * readable and a diff shows what changed; any other picture is base64.
-     */
-    auto GetLabelLogo(const QDomElement &element, QString *fileName = nullptr) const -> QByteArray;
-    void SetLabelLogo(QDomElement &element, const QByteArray &data, const QString &fileName);
 
     void TestUniqueId() const;
 
