@@ -759,11 +759,12 @@ void TST_VPiece::TheStoredFontSizeChangesTheDrawnText()
         return DarkPixels(image, QRectF(image.rect()));
     };
 
-    const int small = DarkInk(6);
-    const int large = DarkInk(20);
+    // Not "small" and "large": rpcndr.h, which windows.h pulls in, defines small as a macro for char.
+    const int smallInk = DarkInk(6);
+    const int largeInk = DarkInk(20);
 
-    qInfo() << "dark pixels at 6 pt" << small << "at 20 pt" << large;
-    QVERIFY2(small > 0 && large > small, "a bigger point size draws more ink");
+    qInfo() << "dark pixels at 6 pt" << smallInk << "at 20 pt" << largeInk;
+    QVERIFY2(smallInk > 0 && largeInk > smallInk, "a bigger point size draws more ink");
 }
 
 
