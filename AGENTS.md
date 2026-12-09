@@ -73,6 +73,20 @@ Version 1.2.5 moved the graded size stack from the pattern onto the piece. `VAbs
 `VFormula` stores a raw `VContainer *` and does not copy the container. A helper that points it at a stack `VContainer` dangles after the call returns. Transient variables such as `CurrentLength` have to live in the tool's own `data` for the property-browser formula editor. The immer migration moved `RemoveVariable("CurrentLength")` earlier in `VToolCut::Create` and `VToolAlongLine::Create`, which dropped that name from the tool snapshot the editor reads. When a formula used to work, run `git log -S` on the line that mutates the shared container, not only on the function that crashes. A moved call keeps the same text, so a log of the crashing function alone hides it.
 
 
+`VAbstractCurve::GetLengthByPoint` measures the polyline the drawing keeps, not the ideal curve. `VArc::ToSplinePath`
+hands its approximation scale to the path, but the sub-splines were built before that and keep their own, so an arc's
+polyline is coarse: a half circle of radius 100 mm came out 0.017 mm short, which no test can compare with a radius
+computation at a thousandth of a millimetre. A line that cuts the curve steeply keeps the error small, because the
+measured point is then a crossing of the polyline rather than a shallow slide along it: a chord of a quarter circle,
+crossing at 5 and 85 degrees, was off by 0.0001.
+
+A tool that registers a derived variable has to take back the name it registered before. `VContainer::AddVariable`
+refreshes an existing name in place and does not touch the old entry when a new name is picked, so a second creation
+of the same tool in one container leaves `A5_l` holding the first value beside a fresh `A5_l2`, and a formula reading
+`A5_l` never sees the new one. In the application a lite parse clears `VarType::CurveLength` first, which is what makes
+the plain name come back, but code that creates a tool twice — a test, or a caller that skips the clear — must look the
+name up by the point's own id (`GetReferences().contains(pointId)`) before hunting for a numbered one.
+
 A default that is empty cannot be read with `GetParametrString`. `VPattern::ParsePieceDataTag` reads the hand-filled piece label — `patternName`, `partName`, `cutQuantity` — with `GetParametrEmptyString` for the two names. `GetParametrString(domElement, name, QString())` throws `VExceptionEmptyParameter` when the attribute is absent and the default is empty, and every piece that never filled the form has it absent, so the pattern fails to open with "Got empty parameter patternName".
 
 The piece label is three values and nothing else: the pattern name, the part name and `%1 keer knippen`, which is written also when the count is one. `VTextManager::SimpleLabelLines` prints no field name and has no interfacing line, and `VTextGraphicsItem::paint` fills the pale `LabelBackgroundColor` block for the pattern label only, so the piece label is text straight on the piece. A fourth field, or a picture, is a format change: the 1.2.7 schema still declares `interfacing`, `showLogo` and a `<logo>` child under `data` and the reader drops them, which is what lets a pattern saved while they existed open. Nothing writes them; a writer that starts again has to declare the same shape (`(line*, logo?)`, the picture last) or it saves a file its own schema rejects.
