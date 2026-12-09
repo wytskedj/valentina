@@ -59,7 +59,6 @@ constexpr qreal arcRadius = 10.;
 
 constexpr qreal arcStartAngle = 0.;
 constexpr qreal arcEndAngle = 90.;
-constexpr qreal arcMiddleAngle = 0.5 * (arcStartAngle + arcEndAngle);
 constexpr qreal arcHalfSweep = 0.5 * (arcEndAngle - arcStartAngle);
 
 // How far either side of the middle of the arc the line cuts it.
