@@ -47,6 +47,7 @@
 #include "../vgeometry/vpointf.h"
 #include "../vmisc/vabstractapplication.h"
 #include "../vmisc/vabstractvalapplication.h"
+#include "../vpatterndb/variables/vcurvelength.h"
 #include "../vpatterndb/vcontainer.h"
 #include "../vwidgets/vmaingraphicsscene.h"
 #include "vtoolsinglepoint.h"
@@ -60,6 +61,13 @@ using namespace Qt::Literals::StringLiterals;
 template <class T> class QSharedPointer;
 
 const QString VToolCurveLineIntersection::ToolType = QStringLiteral("curveLineIntersection");
+
+namespace
+{
+// The suffix a curve length gets in a variable name, so the point A5 gives A5_l.
+const QString lengthSuffix = QStringLiteral("_l");
+constexpr int maxLengthNameTries = 100;
+} // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
 VToolCurveLineIntersection::VToolCurveLineIntersection(const VToolCurveLineIntersectionInitData &initData,
@@ -216,6 +224,8 @@ auto VToolCurveLineIntersection::Create(VToolCurveLineIntersectionInitData initD
     patternGraph->AddEdge(initData.firstPointId, initData.id);
     patternGraph->AddEdge(initData.secondPointId, initData.id);
     patternGraph->AddEdge(initData.curveId, initData.id);
+
+    AddLengthVariable(initData.data, initData.id, initData.curveId, fPoint);
 
     if (initData.typeCreation != Source::FromGui && initData.parse != Document::FullParse)
     {
@@ -407,4 +417,65 @@ auto VToolCurveLineIntersection::ComputePoint(const VContainer *data, quint32 cu
 
     const QLineF line(static_cast<QPointF>(*firstPoint), static_cast<QPointF>(*secondPoint));
     return FindPoint(curve->GetPoints(), line, solution, point);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief LengthVariableName the name of the length variable that belongs to the new point.
+ *
+ * The suffix follows the length of a curve, so the point A5 gives A5_l. A free name is picked the same way
+ * the default names of tools are: the plain name first, then a number.
+ */
+auto VToolCurveLineIntersection::LengthVariableName(const VContainer *data, quint32 pointId,
+                                                     const QString &pointName) -> QString
+{
+    const QString base = pointName + lengthSuffix;
+    for (int i = 1; i <= maxLengthNameTries; ++i)
+    {
+        const QString candidate = i == 1 ? base : base + QString::number(i);
+        // A curve's own length variable carries the curve's name, so the variable map is the place to look for
+        // a clash; IsUnique only knows the names of geometric objects.
+        if (const auto *found = data->DataVariables()->find(candidate))
+        {
+            // The variable this tool made on an earlier parse: same name, and it points at the same point. Take
+            // it again so the value is refreshed instead of a second name appearing beside it.
+            if ((*found)->GetReferences().contains(pointId))
+            {
+                return candidate;
+            }
+        }
+        else if (data->IsUnique(candidate))
+        {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief AddLengthVariable register the length from the start of the curve to the new point.
+ *
+ * The variable is derived, never stored in the pattern: every parse clears the curve length variables and
+ * the tool registers it again, so a rename, a moved line or another solution all give the right number.
+ */
+void VToolCurveLineIntersection::AddLengthVariable(VContainer *data, quint32 pointId, quint32 curveId,
+                                                   const QPointF &point)
+{
+    const QSharedPointer<VAbstractCurve> curve = data->GeometricObject<VAbstractCurve>(curveId);
+    const QSharedPointer<VGObject> current = data->GetGObject(pointId);
+
+    const QString name = LengthVariableName(data, pointId, current->name());
+    if (name.isEmpty())
+    {
+        qWarning() << tr("Can't register the length along curve '%1': no free name for point '%2'.")
+                          .arg(curve->name(), current->name());
+        return;
+    }
+
+    auto *length = new VCurveLength(pointId, pointId, curve.data(), point, *data->GetPatternUnit());
+    length->SetName(name);
+    length->SetDescription(
+        tr("Length along curve '%1' from its start to point '%2'").arg(curve->name(), current->name()));
+    data->AddVariable(length);
 }

@@ -71,6 +71,16 @@ public:
     auto AddSize(const QString &name) -> bool;
     auto RemoveSize(const QString &name) -> bool;
 
+    /**
+     * @brief RenameSize changes the header of one size column and leaves the column where it is, with its values.
+     *
+     * The header text is the key a column is stored under, both in `<size name="...">` and in every `<v size="...">`
+     * of that column, so a rename touches both and nothing else. Refused for an empty or blank target, a target
+     * another size already holds, a source the chart does not know, and a read-only chart; renaming a size to itself
+     * is a no-op that succeeds. The header stays free text: `32/34` is as valid as `S`.
+     */
+    auto RenameSize(const QString &from, const QString &to) -> bool;
+
     auto RowNames() const -> QStringList;
     auto HasRow(const QString &name) const -> bool;
     auto AddRow(const QString &name, const QString &fullName = QString(), const QString &formula = QString()) -> bool;
@@ -84,6 +94,13 @@ public:
 
     auto HasValue(const QString &name, const QString &size) const -> bool;
     auto Value(const QString &name, const QString &size) const -> qreal;
+
+    /**
+     * @brief MissingRows names the rows of this chart that have no value for @p size. Only rows the chart
+     * declares are judged: a measurement the chart never heard of keeps whatever the pattern holds for it, so it
+     * is never reported here. A row with a formula needs no value of its own, because the other rows compute it.
+     */
+    auto MissingRows(const QString &size) const -> QStringList;
     void SetValue(const QString &name, const QString &size, qreal value);
     void RemoveValue(const QString &name, const QString &size);
 
@@ -92,8 +109,11 @@ public:
     auto Evaluate(const QString &size, QString *error = nullptr) const -> QMap<QString, qreal>;
 
     /** Puts one evaluated column into a pattern's container as ordinary measurements, converting
-     * the chart's unit to the pattern unit. */
-    auto ApplyColumn(VContainer *data, const QString &size, QString *error = nullptr) const -> bool;
+     * the chart's unit to the pattern unit. @p names maps a row name to the container variable that receives it,
+     * for a pattern whose formulas name the measurement differently; a row missing from the map lands under its
+     * own name. */
+    auto ApplyColumn(VContainer *data, const QString &size, QString *error = nullptr,
+                     const QHash<QString, QString> &names = {}) const -> bool;
 
     static auto IsValidRowName(const QString &name) -> bool;
 

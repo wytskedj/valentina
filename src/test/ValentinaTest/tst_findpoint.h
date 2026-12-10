@@ -58,6 +58,11 @@ private slots:
 
     void TestCurveLineIntersection_data();
     void TestCurveLineIntersection();
+
+    void CurveLineIntersectionLengthIsTheArcLength();
+    void CurveLineIntersectionLengthFollowsTheLine();
+    void CurveLineIntersectionLengthInAFormula();
+    void CurveLineIntersectionLengthComesBackFromTheFile();
 };
 
 #endif // TST_FINDPOINT_H

@@ -196,7 +196,7 @@ private slots:
     void DetailPinPointChanged();
     void PatternPinPointChanged();
 
-    void EditPieceLabel();
+    auto HasFilledLabel() const -> bool;
     void SetMoveControls();
     void SetOptionControls();
 

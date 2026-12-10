@@ -30,8 +30,10 @@
 #define VLAYOUTDETAIL_H
 
 #include <QCoreApplication>
+#include <QColor>
 #include <QDate>
 #include <QLineF>
+#include <QPen>
 #include <QPointF>
 #include <QRectF>
 #include <QSharedDataPointer>
@@ -41,6 +43,7 @@
 #include <QtGlobal>
 
 #include "../vmisc/typedef.h"
+#include "../vgeometry/vgeometrydef.h"
 #include "../vwidgets/vpiecegrainline.h"
 #include "qpainterpath.h"
 #include "vabstractpiece.h"
@@ -52,17 +55,85 @@ class VLayoutPieceData;
 class VLayoutPiecePath;
 class QGraphicsItem;
 class QGraphicsPathItem;
+class QPainter;
 class VTextManager;
 class VPiece;
 class VPieceLabelData;
 class VAbstractPattern;
 class VPatternLabelData;
 class VLayoutPoint;
+class VLayoutGradedLegend;
 class VFoldLine;
 
 QT_WARNING_PUSH
 QT_WARNING_DISABLE_GCC("-Wsuggest-final-types")
 QT_WARNING_DISABLE_GCC("-Wsuggest-final-methods")
+
+/**
+ * @brief The VLayoutPieceParts struct carries the geometry of one layout detail that was already worked out
+ * somewhere else: a piece at another graded size, whose seam line and seam allowance a helper process
+ * computed with its own measurements. Nothing here is a formula, so nothing is evaluated while the layout
+ * runs.
+ */
+/**
+ * @brief The VLayoutGradedContour struct is one graded size of a piece as the sheet draws it: the lines of that
+ * size, in the piece's own coordinates, together with the stroke style that tells it apart from the others. A size
+ * is a stroke, not a detail, so a pattern piece stays one detail on the sheet however many sizes it carries.
+ */
+struct VLayoutGradedContour
+{
+    QString size{};
+    /**
+     * @brief ownAnchor the point this size is lined up on, as the pattern's own size has it.
+     * @brief sizeAnchor the same point of this size, as this size's own measurements put it.
+     *
+     * The lines below are stored exactly as the helper wrote them, in that size's own frame. The move that puts
+     * the size on top of the piece is the difference between the two anchors, and GradedContourPath() applies it
+     * once. That is what keeps a size pinned to the anchor point: nothing else may add a move of its own, and a
+     * consumer that did would show the size offset from the piece it belongs to.
+     */
+    QPointF ownAnchor{};
+    QPointF sizeAnchor{};
+    QVector<VLayoutPoint> contour{};
+    QVector<VLayoutPoint> allowance{};
+    QVector<VLayoutPassmark> passmarks{};
+    QLineF grainline{};
+    QLineF foldline{};
+    Qt::PenStyle penStyle{Qt::DashLine};
+
+    /** @brief AnchorShift the move that takes the size from its own frame to the piece's own size. */
+    auto AnchorShift() const -> QPointF { return ownAnchor - sizeAnchor; }
+};
+
+auto operator<<(QDataStream &dataStream, const VLayoutGradedContour &contour) -> QDataStream &;
+auto operator>>(QDataStream &dataStream, VLayoutGradedContour &contour) -> QDataStream &;
+
+struct VLayoutPieceParts
+{
+    QString name{};
+    QUuid uuid{};
+    vidtype id{NULL_ID};
+    QString gradationId{};
+    qreal saWidth{0};
+    quint16 quantity{1};
+    uint priority{0};
+    bool seamAllowance{true};
+    bool seamAllowanceBuiltIn{false};
+    bool hideMainPath{false};
+    bool forbidFlipping{false};
+    bool forceFlipping{false};
+    bool symmetricalCopy{false};
+    bool followGrainline{false};
+    bool sewLineOnDrawing{false};
+    QVector<VLayoutPoint> contour{};
+    QVector<VLayoutPoint> allowance{};
+    QVector<VLayoutPassmark> passmarks{};
+    std::optional<VPieceGrainline> grainline{};
+    FoldLineType foldLineType{FoldLineType::None};
+    // The other sizes this piece carries, the pattern's own size excluded: it is the contour above.
+    QString ownSize{};
+    QVector<VLayoutGradedContour> gradedContours{};
+};
 
 class VLayoutPiece : public VAbstractPiece
 {
@@ -80,6 +151,12 @@ public:
     auto operator=(VLayoutPiece &&detail) noexcept -> VLayoutPiece &;
 
     static auto Create(const VPiece &piece, vidtype id, const VContainer *pattern, bool buffer = false) -> VLayoutPiece;
+
+    /**
+     * @brief CreateFromParts builds a layout detail out of paths that are already computed. It evaluates no
+     * formula and reads no container, so it is safe to call before the layout threads start.
+     */
+    static auto CreateFromParts(const VLayoutPieceParts &parts) -> VLayoutPiece;
     static auto ConvertPassmarks(const VPiece &piece, const VContainer *pattern) -> QVector<VLayoutPassmark>;
 
     auto GetUniqueID() const -> QString override;
@@ -115,6 +192,29 @@ public:
     auto GetMappedPassmarks() const -> QVector<VLayoutPassmark>;
     auto GetPassmarks() const -> QVector<VLayoutPassmark>;
     void SetPassmarks(const QVector<VLayoutPassmark> &passmarks);
+
+    auto GetGradedContours() const -> QVector<VLayoutGradedContour>;
+    auto GetGradedOwnSize() const -> QString;
+    void SetGradedContours(const QVector<VLayoutGradedContour> &contours, const QString &ownSize);
+    void TranslateGradedContours(const QTransform &matrix);
+
+    auto GradedContourPath(const VLayoutGradedContour &contour, bool mapped) const -> QPainterPath;
+    auto GradedContoursPath(bool mapped) const -> QPainterPath;
+
+    /**
+     * @brief GradedContourPen the stroke one graded size is drawn with: its own style, a width in layout units and
+     * never a cosmetic pen. That is what tells the sizes apart on the sheet and in Puzzle's manual layout both.
+     */
+    static auto GradedContourPen(const VLayoutGradedContour &contour, qreal penWidth,
+                                 const QColor &color = QColor(Qt::black)) -> QPen;
+
+    /**
+     * @brief PaintGradedContours draws every other size of this piece as extra lines of the same piece, each with
+     * its own dash. The paths are mapped, so the caller paints in the piece's own coordinate system. A null mirror
+     * line draws nothing extra; a mirror line that is not null draws every size twice, as the full piece is drawn.
+     */
+    void PaintGradedContours(QPainter *painter, qreal penWidth, const QColor &color = QColor(Qt::black),
+                             const QLineF &mirrorLine = QLineF()) const;
 
     auto GetPlaceLabels() const -> QVector<VLayoutPlaceLabel>;
     void SetPlaceLabels(const QVector<VLayoutPlaceLabel> &labels);
@@ -261,8 +361,8 @@ public:
     auto LineMatrix(const QPointF &topLeft, qreal angle, const QPointF &linePos, qreal maxLineWidth) const
         -> QTransform;
 
-protected:
     void SetGrainline(const VPieceGrainline &grainline);
+
 
 private:
     QSharedDataPointer<VLayoutPieceData> d;
@@ -281,6 +381,7 @@ private:
                             bool textAsPaths) const;
     void CreateGrainlineItem(QGraphicsItem *parent) const;
     void CreateFoldLineItem(QGraphicsItem *parent, bool textAsPaths) const;
+    void CreateGradedContoursItems(QGraphicsItem *parent) const;
 
     template <class T> auto Map(QVector<T> points) const -> QVector<T>;
     auto Map(const GrainlineShape &shape) const -> GrainlineShape;

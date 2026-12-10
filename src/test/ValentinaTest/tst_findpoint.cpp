@@ -34,8 +34,207 @@
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolshoulderpoint.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolcurveintersectaxis.h"
 #include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/vtoolcurvelineintersection.h"
+#include "../ifc/xml/vabstractpattern.h"
+#include "../ifc/xml/vpatterngraph.h"
+#include "../vgeometry/varc.h"
+#include "../vgeometry/vpointf.h"
+#include "../vmisc/literals.h"
+#include "../vmisc/vabstractvalapplication.h"
+#include "../vpatterndb/variables/vcurvelength.h"
+#include "../vpatterndb/vcontainer.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolendline.h"
 
+#include <QLineF>
+#include <QRegularExpression>
+#include <QSharedPointer>
 #include <QtTest>
+
+using namespace Qt::Literals::StringLiterals;
+
+
+namespace
+{
+constexpr quint32 intersectionId = 500;
+constexpr qreal arcRadius = 10.;
+
+constexpr qreal arcStartAngle = 0.;
+constexpr qreal arcEndAngle = 90.;
+constexpr qreal arcHalfSweep = 0.5 * (arcEndAngle - arcStartAngle);
+
+// How far either side of the middle of the arc the line cuts it.
+constexpr qreal lineSpread = 40.;
+constexpr qreal movedLineSpread = 30.;
+
+// The point the tool makes is named A5, so the length along the curve to it is A5_l.
+const QString lengthName = QStringLiteral("A5_l");
+
+//---------------------------------------------------------------------------------------------------------------------
+// Minimal concrete document. The tool's Create asks it for the pattern graph, nothing else.
+class TestDoc : public VAbstractPattern
+{
+public:
+    explicit TestDoc(QObject *parent = nullptr)
+      : VAbstractPattern(parent)
+    {
+    }
+
+    void CreateEmptyFile() override {}
+    auto GenerateLabel(const LabelType &type, const QString &reservedName = QString()) const -> QString override
+    {
+        Q_UNUSED(type)
+        Q_UNUSED(reservedName)
+        return {};
+    }
+    void UpdateToolData(const quint32 &id, VContainer *data) override
+    {
+        Q_UNUSED(id)
+        Q_UNUSED(data)
+    }
+    void LiteParseTree(const Document &parse) override { Q_UNUSED(parse) }
+};
+
+//---------------------------------------------------------------------------------------------------------------------
+// The unit the application works in. Formulas are evaluated in it, and the container a person works in uses the
+// same one.
+auto PatternUnit() -> Unit
+{
+    return VAbstractValApplication::VApp()->patternUnits();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto ToPixel(qreal value) -> qreal
+{
+    return VAbstractValApplication::VApp()->toPixel(value);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The length of a circular arc is its radius times the angle it covers, so the expected number needs nothing from
+// the tool and nothing from the curve class.
+auto ExpectedLength(qreal radius, qreal degrees) -> qreal
+{
+    return radius * qDegreesToRadians(degrees);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto OnCircle(const QPointF &center, qreal radius, qreal degrees) -> QPointF
+{
+    const qreal radiusPx = ToPixel(radius);
+    return {center.x() + radiusPx * qCos(qDegreesToRadians(degrees)),
+            center.y() - radiusPx * qSin(qDegreesToRadians(degrees))};
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A short arc and a chord of the same circle.
+struct ArcAndLine
+{
+    quint32 firstPointId{NULL_ID};
+    quint32 secondPointId{NULL_ID};
+    quint32 curveId{NULL_ID};
+    QPointF center{};
+    qreal radius{0.};
+    qreal middleAngle{0.};
+};
+
+//---------------------------------------------------------------------------------------------------------------------
+auto AddPoint(VContainer *data, TestDoc *doc, const QPointF &pos, const QString &name) -> quint32
+{
+    const quint32 id = data->AddGObject(QSharedPointer<VPointF>::create(VPointF(pos, name)));
+    doc->PatternGraph()->AddVertex(id, VNodeType::TOOL, NULL_ID);
+    return id;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The line runs through two points of the circle, so a straight line meets the circle at those two points and
+// nowhere else. The crossings therefore sit spread degrees either side of the middle of the arc, which makes the
+// expected lengths the same whether the arc is walked from one end or the other.
+void SetLine(VContainer *data, const ArcAndLine &ids, qreal spread)
+{
+    const QPointF first = OnCircle(ids.center, ids.radius, ids.middleAngle - spread);
+    const QPointF second = OnCircle(ids.center, ids.radius, ids.middleAngle + spread);
+
+    data->UpdateGObject(ids.firstPointId,
+                        QSharedPointer<VPointF>::create(VPointF(first, QStringLiteral("P1"))));
+    data->UpdateGObject(ids.secondPointId,
+                        QSharedPointer<VPointF>::create(VPointF(second, QStringLiteral("P2"))));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void AddArcAndLine(VContainer *data, TestDoc *doc, qreal radius, qreal startAngle, qreal endAngle, qreal spread,
+                   ArcAndLine *ids)
+{
+    const QPointF center(ToPixel(100.), ToPixel(100.));
+
+    auto arc = QSharedPointer<VArc>::create(
+        VArc(VPointF(center, QStringLiteral("Arc")), ToPixel(radius), startAngle, endAngle));
+    arc->SetApproximationScale(maxCurveApproximationScale);
+
+    const qreal sweep = ToPixel(radius) * qDegreesToRadians(endAngle - startAngle);
+    QVERIFY2(qAbs(arc->GetLength() - sweep) < 1.,
+             qUtf8Printable(u"the arc under test covers %1 px, expected %2 px."_s
+                                .arg(arc->GetLength(), 0, 'f', 3)
+                                .arg(sweep, 0, 'f', 3)));
+
+    ids->center = center;
+    ids->radius = radius;
+    ids->middleAngle = 0.5 * (startAngle + endAngle);
+    ids->curveId = data->AddGObject(arc);
+    doc->PatternGraph()->AddVertex(ids->curveId, VNodeType::TOOL, NULL_ID);
+
+    ids->firstPointId = AddPoint(data, doc, OnCircle(center, radius, ids->middleAngle - spread),
+                                 QStringLiteral("P1"));
+    ids->secondPointId = AddPoint(data, doc, OnCircle(center, radius, ids->middleAngle + spread),
+                                  QStringLiteral("P2"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto CreateIntersection(VContainer *data, TestDoc *doc, const ArcAndLine &ids, int solution) -> void
+{
+    // A parse starts from an empty graph, so a second creation in the same test must not meet the old vertex.
+    if (doc->PatternGraph()->HasVertex(intersectionId))
+    {
+        doc->PatternGraph()->RemoveVertex(intersectionId);
+    }
+
+    VToolCurveLineIntersectionInitData initData;
+    initData.id = intersectionId;
+    initData.name = QStringLiteral("A5");
+    initData.firstPointId = ids.firstPointId;
+    initData.secondPointId = ids.secondPointId;
+    initData.curveId = ids.curveId;
+    initData.solution = solution;
+    initData.doc = doc;
+    initData.data = data;
+    initData.parse = Document::FullLiteParse;
+    initData.typeCreation = Source::FromFile;
+
+    QVERIFY2(VToolCurveLineIntersection::Create(initData) == nullptr,
+             "a parse-time creation only fills the container");
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto LengthVariable(VContainer *data) -> QSharedPointer<VCurveLength>
+{
+    return data->GetVariable<VCurveLength>(lengthName);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VerifyLength(VContainer *data, qreal expected, const QString &what)
+{
+    const QSharedPointer<VCurveLength> length = LengthVariable(data);
+    if (length.isNull())
+    {
+        QFAIL(qUtf8Printable(u"%1: the pattern has no variable '%2'."_s.arg(what, lengthName)));
+        return;
+    }
+
+    const qreal actual = *length->GetValue();
+    QVERIFY2(qAbs(actual - expected) < 0.001,
+             qUtf8Printable(u"%1: the length along the curve is %2, expected %3 in the pattern unit."_s
+                                .arg(what)
+                                .arg(actual, 0, 'f', 4)
+                                .arg(expected, 0, 'f', 4)));
+}
+} // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
 TST_FindPoint::TST_FindPoint(QObject *parent)
@@ -807,4 +1006,149 @@ void TST_FindPoint::TestCurveLineIntersection()
     {
         QVERIFY(resultPoint.isNull());
     }
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A formula needs the length from the start of the curve to the point the tool makes. The line cuts the arc so
+// that the crossings sit ten degrees either side of its middle, and both numbers follow from the radius alone.
+void TST_FindPoint::CurveLineIntersectionLengthIsTheArcLength()
+{
+    Unit const unit = PatternUnit();
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    TestDoc doc;
+
+    ArcAndLine ids;
+    AddArcAndLine(&data, &doc, arcRadius, arcStartAngle, arcEndAngle, lineSpread, &ids);
+
+    CreateIntersection(&data, &doc, ids, 1);
+
+    QVERIFY2(data.DataVariables()->find(lengthName) != nullptr, "the point A5 has no length variable");
+
+    const QSharedPointer<VCurveLength> length = LengthVariable(&data);
+    QVERIFY(not length.isNull());
+    QCOMPARE(length->GetName(), lengthName);
+    QCOMPARE(static_cast<int>(length->GetType()), static_cast<int>(VarType::CurveLength));
+
+    const QString curveName = data.GeometricObject<VAbstractCurve>(ids.curveId)->name();
+    QVERIFY2(length->GetDescription().contains(curveName),
+             qUtf8Printable(u"the variables list has to name the curve: "_s + length->GetDescription()));
+    QVERIFY2(length->GetDescription().contains(QStringLiteral("A5")),
+             qUtf8Printable(u"the variables list has to name the point: "_s + length->GetDescription()));
+
+    VerifyLength(&data, ExpectedLength(arcRadius, arcHalfSweep - lineSpread), u"the crossing nearest the start"_s);
+
+    CreateIntersection(&data, &doc, ids, 2);
+    VerifyLength(&data, ExpectedLength(arcRadius, arcHalfSweep + lineSpread), u"the crossing further along"_s);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The variable is derived, not stored: a parse after the line moved gives the new length.
+void TST_FindPoint::CurveLineIntersectionLengthFollowsTheLine()
+{
+    Unit const unit = PatternUnit();
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    TestDoc doc;
+
+    ArcAndLine ids;
+    AddArcAndLine(&data, &doc, arcRadius, arcStartAngle, arcEndAngle, lineSpread, &ids);
+
+    CreateIntersection(&data, &doc, ids, 1);
+    VerifyLength(&data, ExpectedLength(arcRadius, arcHalfSweep - lineSpread), u"before the line moved"_s);
+    const qreal before = *LengthVariable(&data)->GetValue();
+
+    SetLine(&data, ids, movedLineSpread);
+    CreateIntersection(&data, &doc, ids, 1);
+
+    VerifyLength(&data, ExpectedLength(arcRadius, arcHalfSweep - movedLineSpread), u"the line moved"_s);
+    QVERIFY2(qAbs(before - *LengthVariable(&data)->GetValue()) > 0.001, "the moved line changed nothing");
+
+    CreateIntersection(&data, &doc, ids, 2);
+    VerifyLength(&data, ExpectedLength(arcRadius, arcHalfSweep + movedLineSpread), u"the moved line, further along"_s);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// Another tool reads the variable by name, the way any formula does.
+void TST_FindPoint::CurveLineIntersectionLengthInAFormula()
+{
+    Unit const unit = PatternUnit();
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    TestDoc doc;
+
+    ArcAndLine ids;
+    AddArcAndLine(&data, &doc, arcRadius, arcStartAngle, arcEndAngle, lineSpread, &ids);
+    CreateIntersection(&data, &doc, ids, 1);
+
+    const QSharedPointer<VCurveLength> length = LengthVariable(&data);
+    QVERIFY(not length.isNull());
+    const qreal expected = *length->GetValue();
+
+    // A line of exactly that length, laid out from P1 along the X axis.
+    VToolEndLineInitData initData;
+    initData.id = intersectionId + 1;
+    initData.name = QStringLiteral("A6");
+    initData.formulaLength = lengthName;
+    initData.formulaAngle = QStringLiteral("0");
+    initData.basePointId = ids.firstPointId;
+    initData.data = &data;
+    initData.doc = &doc;
+    initData.parse = Document::FullLiteParse;
+    initData.typeCreation = Source::FromFile;
+    QVERIFY2(VToolEndLine::Create(initData) == nullptr, "a parse-time creation only fills the container");
+
+    const QSharedPointer<VPointF> base = data.GeometricObject<VPointF>(ids.firstPointId);
+    const QSharedPointer<VPointF> end = data.GeometricObject<VPointF>(initData.id);
+    const qreal drawn = FromPixel(QLineF(static_cast<QPointF>(*base), static_cast<QPointF>(*end)).length(), unit);
+    QVERIFY2(qAbs(drawn - expected) < 0.001,
+             qUtf8Printable(u"the formula gave a line of %1, expected %2 in the pattern unit."_s
+                                .arg(drawn, 0, 'f', 4)
+                                .arg(expected, 0, 'f', 4)));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A saved pattern keeps the ids and the solution, never the length, and a reload makes the number again from the
+// curve. The writer lives in the application, which this test does not link, so the element is written in the
+// shape VToolCurveLineIntersection::SaveOptions produces and read the way ReadToolAttributes reads it.
+void TST_FindPoint::CurveLineIntersectionLengthComesBackFromTheFile()
+{
+    Unit const unit = PatternUnit();
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    TestDoc doc;
+
+    ArcAndLine ids;
+    AddArcAndLine(&data, &doc, arcRadius, arcStartAngle, arcEndAngle, lineSpread, &ids);
+    CreateIntersection(&data, &doc, ids, 1);
+
+    const qreal before = *LengthVariable(&data)->GetValue();
+
+    const QString element = QStringLiteral("<point id=\"%1\" type=\"%2\" name=\"A5\" p1Line=\"%3\" "
+                                           "p2Line=\"%4\" curve=\"%5\" solution=\"1\" mx=\"0\" my=\"0\" "
+                                           "showLabel=\"true\"/>")
+                                .arg(intersectionId)
+                                .arg(VToolCurveLineIntersection::ToolType)
+                                .arg(ids.firstPointId)
+                                .arg(ids.secondPointId)
+                                .arg(ids.curveId);
+
+    QVERIFY2(not element.contains(lengthName), "the length has no business being in the file");
+
+    const auto attribute = [&element](const QString &name)
+    { return QRegularExpression(name + u"=\"([^\"]*)\""_s).match(element).captured(1); };
+
+    // The reload: a new container with the same objects, and a tool made from the attributes alone.
+    VContainer reloaded(nullptr, &unit, VContainer::UniqueNamespace());
+    TestDoc reloadedDoc;
+    ArcAndLine reloadedIds;
+    AddArcAndLine(&reloaded, &reloadedDoc, arcRadius, arcStartAngle, arcEndAngle, lineSpread, &reloadedIds);
+    QCOMPARE(reloadedIds.firstPointId, ids.firstPointId);
+    QCOMPARE(reloadedIds.secondPointId, ids.secondPointId);
+    QCOMPARE(reloadedIds.curveId, ids.curveId);
+
+    ArcAndLine fromFile;
+    fromFile.firstPointId = attribute(QStringLiteral("p1Line")).toUInt();
+    fromFile.secondPointId = attribute(QStringLiteral("p2Line")).toUInt();
+    fromFile.curveId = attribute(QStringLiteral("curve")).toUInt();
+    CreateIntersection(&reloaded, &reloadedDoc, fromFile, attribute(QStringLiteral("solution")).toInt());
+
+    QVERIFY(not LengthVariable(&reloaded).isNull());
+    QCOMPARE(*LengthVariable(&reloaded)->GetValue(), before);
 }

@@ -51,6 +51,16 @@ private slots:
     void AsBufferStripsExtras();
     void PieceMaterialSelection();
     void PieceMaterialPlaceholder();
+
+    // The hand-filled label: values only, in the order a pattern maker writes them, on a block of nothing.
+    void SimpleLabelLinesInOrder();
+    void TheCutCountIsWrittenEvenWhenItIsOne();
+    void EmptyFormDrawsNothing();
+    void TemplateStillDrawsWhenTheFormIsEmpty();
+    void PieceLabelHasNoBackgroundFill();
+    void TheStoredFontSizeChangesTheDrawnText();
+    void TimerWarningIsDetected();
+    void WorkerLabelUpdateStartsNoTimer();
     void OffsetLineFull();
     void OffsetLineHiddenWithoutSeamAllowance();
     void OffsetLineInvisible();

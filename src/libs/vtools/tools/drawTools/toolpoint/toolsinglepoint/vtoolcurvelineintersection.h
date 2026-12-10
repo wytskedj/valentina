@@ -133,6 +133,9 @@ private:
 
     static auto ComputePoint(const VContainer *data, quint32 curveId, quint32 firstPointId, quint32 secondPointId,
                              int solution, QPointF *point) -> bool;
+
+    static auto LengthVariableName(const VContainer *data, quint32 pointId, const QString &pointName) -> QString;
+    static void AddLengthVariable(VContainer *data, quint32 pointId, quint32 curveId, const QPointF &point);
 };
 
 #endif // VTOOLCURVELINEINTERSECTION_H

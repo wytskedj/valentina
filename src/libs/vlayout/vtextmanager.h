@@ -29,6 +29,7 @@
 #ifndef VTEXTMANAGER_H
 #define VTEXTMANAGER_H
 
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDate>
 #include <QFont>
@@ -159,6 +160,7 @@ public:
     void UpdatePieceLabelInfo(const VPieceLabelInfo &info);
     void UpdatePatternLabelInfo(const VPieceLabelInfo &info);
 
+
     friend auto operator<<(QDataStream &dataStream, const VTextManager &data) -> QDataStream &;
     friend auto operator>>(QDataStream &dataStream, VTextManager &data) -> QDataStream &;
 
@@ -176,6 +178,7 @@ private:
     static const quint32 streamHeader;
     static const quint16 classVersion;
 
+    static auto SimpleLabelLines(const VPieceLabelData &data) -> QVector<TextLine>;
     static auto BreakTextIntoLines(const QString &text, const QFont &font, int maxWidth) -> QStringList;
     auto BreakTextIntoLines(const QString &text, const VSvgFont &font, int maxWidth, qreal penWidth) const
         -> QStringList;

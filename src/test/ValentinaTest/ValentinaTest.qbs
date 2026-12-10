@@ -105,6 +105,12 @@ VTestApp {
         "tst_qmutokenparser.cpp",
         "tst_vmeasurements.cpp",
         "tst_vsizechart.cpp",
+        "tst_vgradedpiecedialog.cpp",
+        "tst_vgradedpiecedialog.h",
+        "tst_vgradedsizesoverlay.cpp",
+        "tst_vgradedsizesoverlay.h",
+        "tst_vgradedsizesengine.cpp",
+        "tst_vgradedsizesengine.h",
         "tst_vdomdocument.cpp",
         "tst_vdomdocument.h",
         "tst_vasyncfileio.cpp",
@@ -176,6 +182,30 @@ VTestApp {
         "tst_vlabelarrangeengine.cpp",
         "tst_vlabelarrangeengine.h",
     ]
+
+    Group {
+        name: "Graded piece dialog and stack"
+        prefix: "../../app/valentina/graded/"
+        files: [
+            "vgradedpiecedialog.cpp",
+            "vgradedpiecedialog.h",
+            "vgradedsizesoverlay.cpp",
+            "vgradedsizesoverlay.h",
+            "vgradedsizesengine.cpp",
+            "vgradedsizesengine.h",
+            "vgradedgeometry.cpp",
+            "vgradedgeometry.h"
+        ]
+    }
+
+    Group {
+        name: "Size chart editor"
+        prefix: "../../app/tape/dialogs/"
+        files: [
+            "dialogsizechart.cpp",
+            "dialogsizechart.h"
+        ]
+    }
 
     Group {
         name: "Test data"

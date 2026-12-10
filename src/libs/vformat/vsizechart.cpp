@@ -273,6 +273,61 @@ auto VSizeChart::RemoveSize(const QString &name) -> bool
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VSizeChart::RenameSize(const QString &from, const QString &to) -> bool
+{
+    if (IsReadOnly())
+    {
+        return false;
+    }
+
+    const QString sizeName = to.simplified();
+    if (sizeName.isEmpty())
+    {
+        return false;
+    }
+
+    QDomElement size = EnsureSize(from);
+    if (size.isNull())
+    {
+        return false;
+    }
+
+    if (sizeName == from)
+    { // Nothing to change, and nothing is touched.
+        return true;
+    }
+
+    if (SizeNames().contains(sizeName))
+    {
+        return false;
+    }
+
+    // The column keeps its element, so its position among the sizes and every value under it stay where they are.
+    SetAttribute(size, AttrName, sizeName);
+
+    if (const QDomElement measurements = MeasurementsElement(); not measurements.isNull())
+    {
+        const QDomNodeList rows = measurements.elementsByTagName(TagM);
+        for (int row = 0; row < rows.count(); ++row)
+        {
+            if (QDomElement m = rows.at(row).toElement(); not m.isNull())
+            {
+                const QDomNodeList values = m.elementsByTagName(TagV);
+                for (int v = 0; v < values.count(); ++v)
+                {
+                    if (QDomElement cell = values.at(v).toElement(); cell.attribute(AttrSize) == from)
+                    {
+                        SetAttribute(cell, AttrSize, sizeName);
+                    }
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 auto VSizeChart::MeasurementsElement() const -> QDomElement
 {
     return UniqueTag(TagMeasurements);
@@ -472,6 +527,28 @@ auto VSizeChart::FindValue(const QString &name, const QString &size) const -> QD
 auto VSizeChart::HasValue(const QString &name, const QString &size) const -> bool
 {
     return not FindValue(name, size).isNull();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VSizeChart::MissingRows(const QString &size) const -> QStringList
+{
+    QStringList missing;
+
+    const QStringList rows = RowNames();
+    for (const QString &row : rows)
+    {
+        if (not Formula(row).simplified().isEmpty())
+        { // A row computed from the other rows needs no value of its own.
+            continue;
+        }
+
+        if (not HasValue(row, size))
+        {
+            missing.append(row);
+        }
+    }
+
+    return missing;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -677,7 +754,8 @@ auto VSizeChart::Evaluate(const QString &size, QString *error) const -> QMap<QSt
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-auto VSizeChart::ApplyColumn(VContainer *data, const QString &size, QString *error) const -> bool
+auto VSizeChart::ApplyColumn(VContainer *data, const QString &size, QString *error,
+                             const QHash<QString, QString> &names) const -> bool
 {
     if (data == nullptr)
     {
@@ -711,12 +789,21 @@ auto VSizeChart::ApplyColumn(VContainer *data, const QString &size, QString *err
     {
         const qreal value = UnitConvertor(it.value(), Units(), patternUnit);
 
+        // A pattern whose measurement is named after a custom one writes `@hw` in its formulas while the chart's
+        // row is `hw`: the '@' marks the person's own name for the measurement, not a second measurement, so the
+        // value has to land where the formulas look for it.
+        const QString variable = names.value(it.key(), it.key());
+
         // Switching the chosen column must replace the old values, not leave them next to the new ones.
         data->RemoveVariable(it.key());
+        if (variable != it.key())
+        {
+            data->RemoveVariable(variable);
+        }
 
         auto measurement = QSharedPointer<VMeasurement>::create(data,
                                                                index,
-                                                               it.key(),
+                                                               variable,
                                                                value,
                                                                Formula(it.key()),
                                                                true);

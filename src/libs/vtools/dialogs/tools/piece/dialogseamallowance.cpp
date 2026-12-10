@@ -66,8 +66,10 @@
 
 #include <array>
 #include <cstddef>
+#include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QScopeGuard>
 #include <QTimer>
 #include <QUuid>
@@ -431,6 +433,10 @@ void DialogSeamAllowance::SetPiece(const VPiece &piece)
     uiTabLabels->checkBoxFold->setChecked(ppData.IsOnFold());
     m_templateLines = ppData.GetLabelTemplate();
 
+    uiTabLabels->lineEditPatternName->setText(ppData.GetPatternName());
+    uiTabLabels->lineEditPartName->setText(ppData.GetPartName());
+    uiTabLabels->spinBoxCutQuantity->setValue(ppData.GetCutQuantity());
+
     if (m_doc != nullptr && not m_patternMaterialsChanged)
     {
         m_patternMaterials = m_doc->GetPatternMaterials();
@@ -469,7 +475,7 @@ void DialogSeamAllowance::SetPiece(const VPiece &piece)
         uiTabLabels->comboBoxPieceLabelSize->setCurrentIndex(piceFontSizeIndex != -1 ? piceFontSizeIndex : 0);
     }
 
-    uiTabLabels->groupBoxDetailLabel->setEnabled(not m_templateLines.isEmpty());
+    uiTabLabels->groupBoxDetailLabel->setEnabled(not m_templateLines.isEmpty() || HasFilledLabel());
 
     int index = uiTabGrainline->comboBoxArrow->findData(static_cast<int>(piece.GetGrainlineGeometry().GetArrowType()));
     if (index == -1)
@@ -3473,17 +3479,11 @@ void DialogSeamAllowance::PatternPinPointChanged()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
-void DialogSeamAllowance::EditPieceLabel()
+auto DialogSeamAllowance::HasFilledLabel() const -> bool
 {
-    DialogEditLabel editor(VAbstractValApplication::VApp()->getCurrentDocument(), &data);
-    editor.SetTemplate(m_templateLines);
-    editor.SetPiece(GetPiece());
-
-    if (QDialog::Accepted == editor.exec())
-    {
-        m_templateLines = editor.GetTemplate();
-        uiTabLabels->groupBoxDetailLabel->setEnabled(not m_templateLines.isEmpty());
-    }
+    return not uiTabLabels->lineEditPatternName->text().isEmpty()
+           || not uiTabLabels->lineEditPartName->text().isEmpty()
+           || uiTabLabels->spinBoxCutQuantity->value() != 1;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -3527,6 +3527,9 @@ auto DialogSeamAllowance::CreatePiece() const -> VPiece
     piece.GetPieceLabelData().SetQuantity(static_cast<quint16>(uiTabLabels->spinBoxQuantity->value()));
     piece.GetPieceLabelData().SetOnFold(uiTabLabels->checkBoxFold->isChecked());
     piece.GetPieceLabelData().SetLabelTemplate(m_templateLines);
+    piece.GetPieceLabelData().SetPatternName(uiTabLabels->lineEditPatternName->text());
+    piece.GetPieceLabelData().SetPartName(uiTabLabels->lineEditPartName->text());
+    piece.GetPieceLabelData().SetCutQuantity(static_cast<quint16>(uiTabLabels->spinBoxCutQuantity->value()));
     piece.GetPieceLabelData().SetRotation(GetFormulaFromUser(uiTabLabels->lineEditDLAngleFormula));
     piece.GetPieceLabelData().SetEnabled(uiTabLabels->groupBoxDetailLabel->isChecked());
     piece.GetPieceLabelData().SetFontSize(uiTabLabels->comboBoxPieceLabelSize->currentData().toInt());
@@ -4598,8 +4601,6 @@ void DialogSeamAllowance::InitPatternPieceDataTab()
     uiTabLabels->lineEditRotation->setClearButtonEnabled(true);
     uiTabLabels->lineEditTilt->setClearButtonEnabled(true);
     uiTabLabels->lineEditFoldPosition->setClearButtonEnabled(true);
-
-    connect(uiTabLabels->pushButtonEditPieceLabel, &QPushButton::clicked, this, &DialogSeamAllowance::EditPieceLabel);
 }
 
 //---------------------------------------------------------------------------------------------------------------------

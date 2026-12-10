@@ -254,7 +254,7 @@ auto operator>>(QDataStream &dataStream, TextLine &data) -> QDataStream &
 }
 
 const quint32 VTextManager::streamHeader = 0x47E6A9EE; // CRC-32Q string "VTextManager"
-const quint16 VTextManager::classVersion = 2;
+const quint16 VTextManager::classVersion = 3;
 
 // Friend functions
 //---------------------------------------------------------------------------------------------------------------------
@@ -269,6 +269,13 @@ auto operator<<(QDataStream &dataStream, const VTextManager &data) -> QDataStrea
     // Added in classVersion = 2
     dataStream << data.m_svgFontFamily;
     dataStream << data.m_svgFontPointSize;
+
+    // Added in classVersion = 3
+    // classVersion = 3 carried the label picture. The label is text only now; the three slots stay so a layout file
+    // written while the picture existed still reads, and they are always empty.
+    dataStream << QByteArray();
+    dataStream << QString();
+    dataStream << false;
 
     return dataStream;
 }
@@ -308,6 +315,16 @@ auto operator>>(QDataStream &dataStream, VTextManager &data) -> QDataStream &
     {
         dataStream >> data.m_svgFontFamily;
         dataStream >> data.m_svgFontPointSize;
+    }
+
+    if (actualClassVersion >= 3)
+    {
+        QByteArray droppedLogoData; // classVersion = 3 fields, read and dropped; see the writer
+        QString droppedLogoFileName;
+        bool droppedShowLogo = false;
+        dataStream >> droppedLogoData;
+        dataStream >> droppedLogoFileName;
+        dataStream >> droppedShowLogo;
     }
 
     return dataStream;
@@ -939,6 +956,14 @@ void VTextManager::UpdatePieceLabelInfo(const VPieceLabelInfo &info)
 {
     m_liLines.clear();
 
+    // The hand-filled label replaces the template: a pattern that carries both is one the user filled in after it had
+    // a template, and the form is what the field shows.
+    if (info.labelData.HasFilledField())
+    {
+        m_liLines = SimpleLabelLines(info.labelData);
+        return;
+    }
+
     QSet<QString> const uniquePlaceholders = UniquePlaceholders(info.labelData.GetLabelTemplate());
 
     QMap<QString, QString> placeholders = PreparePlaceholders(info, uniquePlaceholders, true);
@@ -952,6 +977,36 @@ void VTextManager::UpdatePieceLabelInfo(const VPieceLabelInfo &info)
     }
 
     m_liLines = PrepareLines(lines);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VTextManager::SimpleLabelLines(const VPieceLabelData &data) -> QVector<TextLine>
+{
+    QVector<TextLine> lines;
+
+    auto Add = [&lines](const QString &text)
+    {
+        TextLine line;
+        line.qsText = text;
+        line.eAlign = Qt::AlignCenter;
+        lines.append(line);
+    };
+
+    // Values only: the pattern maker knows what the lines are, so no field name is printed. An empty field loses its
+    // line, and the cut count is always written, also when it is one.
+    if (not data.GetPatternName().isEmpty())
+    {
+        Add(data.GetPatternName());
+    }
+
+    if (not data.GetPartName().isEmpty())
+    {
+        Add(data.GetPartName());
+    }
+
+    Add(tr("%1 keer knippen").arg(data.GetCutQuantity()));
+
+    return lines;
 }
 
 //---------------------------------------------------------------------------------------------------------------------

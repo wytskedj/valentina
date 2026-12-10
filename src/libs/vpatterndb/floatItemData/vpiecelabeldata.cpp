@@ -241,3 +241,45 @@ void VPieceLabelData::SetLabelTemplate(const QVector<VLabelTemplateLine> &lines)
 {
     d->m_lines = lines;
 }
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetPatternName() const -> QString
+{
+    return d->m_patternName;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetPatternName(const QString &val)
+{
+    d->m_patternName = val;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetPartName() const -> QString
+{
+    return d->m_partName;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetPartName(const QString &val)
+{
+    d->m_partName = val;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::GetCutQuantity() const -> quint16
+{
+    return d->m_cutQuantity;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VPieceLabelData::SetCutQuantity(quint16 val)
+{
+    d->m_cutQuantity = qBound(quint16(1), val, quint16(99));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VPieceLabelData::HasFilledField() const -> bool
+{
+    return not d->m_patternName.isEmpty() || not d->m_partName.isEmpty() || d->m_cutQuantity != 1;
+}

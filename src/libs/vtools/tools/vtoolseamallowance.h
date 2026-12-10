@@ -168,6 +168,10 @@ public:
     auto boundingRect() const -> QRectF override;
     auto shape() const -> QPainterPath override;
 
+signals:
+    /** @brief GradingRequested asks the window to open this piece's grading dialog. */
+    void GradingRequested(quint32 pieceId);
+
 public slots:
     void FullUpdateFromGuiApply() override;
     void FullUpdateFromFile() override;
@@ -250,6 +254,11 @@ private:
 
     bool m_patternLabelInfoStale{false};
     bool m_pieceLabelInfoStale{false};
+
+    /** @brief Piece label text prepared by the background label update (off the GUI thread) and applied by
+     * ApplyPieceLabelData() in the watcher's finished handler, on the GUI thread. */
+    VTextManager m_preparedPieceLabel{};
+    QString m_preparedPieceName{};
 
     /** @brief Geometry computed by PrepareRefreshGeometry() (off the GUI thread) and consumed by
      * ApplyBatchGeometry() (on the GUI thread). */

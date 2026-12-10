@@ -85,8 +85,19 @@ VCurveLength::VCurveLength(const quint32 &id, const quint32 &parentId, const VAb
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+VCurveLength::VCurveLength(const quint32 &id, const quint32 &parentId, const VAbstractCurve *curve,
+                           const QPointF &point, Unit patternUnit)
+  : VCurveVariable(id, parentId)
+{
+    SetType(VarType::CurveLength);
+    // cppcheck-suppress unknownMacro
+    SCASSERT(curve != nullptr)
+    StoreValue(FromPixel(curve->GetLengthByPoint(point), patternUnit));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 VCurveLength::VCurveLength(const VCurveLength &var)
-  : VCurveVariable(var)
+  : VCurveVariable(var), m_description(var.m_description)
 {
 }
 
@@ -98,10 +109,23 @@ auto VCurveLength::operator=(const VCurveLength &var) -> VCurveLength &
         return *this;
     }
     VCurveVariable::operator=(var);
+    m_description = var.m_description;
     return *this;
 }
 
 //---------------------------------------------------------------------------------------------------------------------
 VCurveLength::~VCurveLength()
 {
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+auto VCurveLength::GetDescription() const -> QString
+{
+    return m_description;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void VCurveLength::SetDescription(const QString &description)
+{
+    m_description = description;
 }

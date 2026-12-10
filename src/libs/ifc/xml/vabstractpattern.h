@@ -35,6 +35,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QPair>
+#include <QSharedPointer>
 #include <QString>
 #include <QStringList>
 #include <QUuid>
@@ -50,6 +51,7 @@
 class QDomElement;
 template<typename T>
 class QFutureWatcher;
+class VPiece;
 class VPiecePath;
 class VPieceNode;
 class VPatternImage;
@@ -93,6 +95,7 @@ enum class AxisType : qint8
 
 class VContainer;
 class VDataTool;
+class VPointF;
 class VPatternGraph;
 
 QT_WARNING_PUSH
@@ -183,6 +186,65 @@ public:
     /** @brief SizeChartColumn the size header of the chart whose values the pattern uses. */
     auto SizeChartColumn() const -> QString;
     void SetSizeChartColumn(const QString &column);
+
+    /**
+     * @brief RecordSizeChart makes the chart the pattern's only measurement source.
+     *
+     * Clears the measurement file the pattern used before and stores the chart's path and column. A size chart is
+     * two attributes on <measurements> that an older format does not declare, so a document that carries one is
+     * written at the current version; returns true when that promotion happened, so the caller can tell the person.
+     */
+    auto RecordSizeChart(const QString &path, const QString &column) -> bool;
+
+    /**
+     * @brief SizeChartVariableNames names the container variable that receives each chart row.
+     *
+     * A measurement the person created themselves is written `@hw`, and the formulas of the pattern call it that,
+     * while a chart row cannot carry the '@'. The row and the custom measurement are one measurement, so the value
+     * belongs under the name the formulas use. Rows the pattern does not call a custom name for keep their own name.
+     */
+    auto SizeChartVariableNames(const QStringList &rows) const -> QHash<QString, QString>;
+
+    /**
+     * @brief PieceGradedSizes the size chart columns this piece is graded in, space separated.
+     *
+     * The columns are stored on the piece element, because every piece is lined up on a point of its own.
+     */
+    auto PieceGradedSizes(quint32 pieceId) const -> QStringList;
+    void SetPieceGradedSizes(quint32 pieceId, const QStringList &sizes);
+
+    /** @brief PieceGradedAnchorId record id of the point this piece is lined up on. Zero means unset. */
+    auto PieceGradedAnchorId(quint32 pieceId) const -> quint32;
+    void SetPieceGradedAnchorId(quint32 pieceId, quint32 id);
+
+    /**
+     * @brief PieceGradedSeamAllowance true when the graded stack of this piece draws its seam allowance.
+     *
+     * False by default: a stacked size is a drawing of the seam line, and an allowance appears only when it was
+     * asked for in the piece's grading dialog.
+     */
+    auto PieceGradedSeamAllowance(quint32 pieceId) const -> bool;
+    void SetPieceGradedSeamAllowance(quint32 pieceId, bool allowance);
+
+    /** @brief GradedPieces ids of the detail elements that carry graded data. */
+    auto GradedPieces() const -> QVector<quint32>;
+
+    /**
+     * @brief PieceAnchorCandidates record ids of the nodes of @p piece that are real points of @p data.
+     *
+     * A piece is lined up on one of its own nodes, so a curve, an arc or a stale record must never reach the
+     * list. VContainer::GeometricObject() throws for anything that is not the requested type, so the type is
+     * decided against the container and never assumed from the node.
+     */
+    static auto PieceAnchorCandidates(const VContainer *data, const VPiece &piece) -> QVector<quint32>;
+
+    /**
+     * @brief GeometricPoint the object @p id of @p data as a point, or null when it is not a point there.
+     *
+     * A missing id or another type is an ordinary miss for a caller that offers candidates, so this returns
+     * null instead of letting VExceptionBadId escape and end the program.
+     */
+    static auto GeometricPoint(const VContainer *data, quint32 id) -> QSharedPointer<VPointF>;
 
     auto SiblingNodeId(const quint32 &nodeId) const -> quint32;
 
@@ -361,6 +423,10 @@ public:
     static const QString AttrNoBufferMaterial;
     static const QString AttrWithBufferMaterial;
     static const QString AttrBufferMaterial;
+    static const QString AttrPatternName;
+    static const QString AttrPartName;
+    static const QString AttrCutQuantity;
+    static const QString AttrInterfacing;
     static const QString AttrBufferVisible;
     static const QString AttrBufferWidth;
     static const QString AttrOnFold;
@@ -405,6 +471,9 @@ public:
     static const QString AttrDimensionC;
     static const QString AttrSizeChartPath;
     static const QString AttrSizeChartColumn;
+    static const QString AttrGradedSizes;
+    static const QString AttrGradedAnchor;
+    static const QString AttrGradedSeamAllowance;
     static const QString AttrMirrorLineP1;
     static const QString AttrMirrorLineP2;
     static const QString AttrMirrorLineVisible;
@@ -503,6 +572,9 @@ protected:
     QString m_MPath{};
     QString m_sizeChartPath{};
     QString m_sizeChartColumn{};
+    QHash<quint32, QStringList> m_gradedPieceSizes{};
+    QHash<quint32, quint32> m_gradedPieceAnchors{};
+    QHash<quint32, bool> m_gradedPieceAllowance{};
     QString m_watermarkPath{};
     QString m_companyName{};
 
@@ -536,6 +608,8 @@ protected:
     auto ReadMPath() const -> QString;
     auto ReadSizeChartPath() const -> QString;
     auto ReadSizeChartColumn() const -> QString;
+    auto ReadGradedPieces() -> void;
+    auto GradedPieceElement(quint32 pieceId) -> QDomElement;
     auto ReadWatermarkPath() const -> QString;
     auto ReadCompanyName() const -> QString;
 

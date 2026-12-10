@@ -1110,6 +1110,15 @@ void VToolSeamAllowance::AddPatternPieceData(VAbstractPattern *doc, QDomElement 
                                          [](quint32 rightPin) noexcept { return rightPin == NULL_ID; });
     doc->SetLabelTemplate(domData, data.GetLabelTemplate());
 
+    doc->SetAttributeOrRemoveIf<QString>(domData, VAbstractPattern::AttrPatternName, data.GetPatternName(),
+                                         [](const QString &value) noexcept { return value.isEmpty(); });
+    doc->SetAttributeOrRemoveIf<QString>(domData, VAbstractPattern::AttrPartName, data.GetPartName(),
+                                         [](const QString &value) noexcept { return value.isEmpty(); });
+    doc->SetAttributeOrRemoveIf<quint16>(domData, VAbstractPattern::AttrCutQuantity, data.GetCutQuantity(),
+                                         [](quint16 value) noexcept { return value == 1; });
+    // interfacing, showLogo and the <logo> child stay declared in the 1.2.7 schema so a pattern saved with them still
+    // opens; nothing writes them any more and the reader ignores them.
+
     domElement.appendChild(domData);
 }
 
@@ -1468,8 +1477,11 @@ void VToolSeamAllowance::UpdateDetailLabel()
                                 "thread %p.",
                                 m_id,
                                 static_cast<void *>(QThread::currentThreadId()));
-                        m_dataLabel->SetPieceName(detail.GetName());
-                        m_dataLabel->UpdatePieceLabelData(info);
+                        // Only the text is built here. Touching the item would make QGraphicsScene start its
+                        // update timer from this thread ("QBasicTimer::start: Timers cannot be started from
+                        // another thread"), so the result is applied in the finished handler below.
+                        m_preparedPieceName = detail.GetName();
+                        m_preparedPieceLabel = m_dataLabel->PreparePieceLabelData(info);
                         qCDebug(vTool,
                                 "VToolSeamAllowance::UpdateDetailLabel: id=%u background label update done.",
                                 m_id);
@@ -2085,6 +2097,9 @@ void VToolSeamAllowance::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     QAction *reseteLabelTemplateOption = menu.addAction(tr("Reset piece label template"));
     reseteLabelTemplateOption->setEnabled(not doc->GetDefaultPieceLabelPath().isEmpty());
 
+    menu.addSeparator();
+    QAction *gradeOption = menu.addAction(tr("Grade..."));
+
     QAction *actionRemove = menu.addAction(FromTheme(VThemeIcon::EditDelete), tr("Delete"));
     actionRemove->setEnabled(IsRemovable() == RemoveStatus::Removable);
 
@@ -2120,6 +2135,10 @@ void VToolSeamAllowance::contextMenuEvent(QGraphicsSceneContextMenuEvent *event)
     else if (selectedAction == showFullPiece)
     {
         ToggleShowFullPiece(selectedAction->isChecked());
+    }
+    else if (selectedAction == gradeOption)
+    {
+        emit GradingRequested(m_id);
     }
     else if (selectedAction == actionRemove)
     {
@@ -2279,6 +2298,8 @@ VToolSeamAllowance::VToolSeamAllowance(const VToolSeamAllowanceInitData &initDat
                 }
 
                 setFlag(QGraphicsItem::ItemSendsGeometryChanges, false);
+                m_dataLabel->SetPieceName(m_preparedPieceName);
+                m_dataLabel->ApplyPieceLabelData(m_preparedPieceLabel);
                 m_dataLabel->show();
                 UpdateLabelItem(m_dataLabel, m_pieceLabelPos, m_pieceLabelAngle);
                 setFlag(QGraphicsItem::ItemSendsGeometryChanges, true);

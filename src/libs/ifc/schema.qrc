@@ -84,6 +84,10 @@
         <file>schema/pattern/v1.2.1.xsd</file>
         <file>schema/pattern/v1.2.2.xsd</file>
         <file>schema/pattern/v1.2.3.xsd</file>
+        <file>schema/pattern/v1.2.4.xsd</file>
+        <file>schema/pattern/v1.2.5.xsd</file>
+        <file>schema/pattern/v1.2.6.xsd</file>
+        <file>schema/pattern/v1.2.7.xsd</file>
         <file>schema/size_chart/v0.1.0.xsd</file>
         <file>schema/multisize_measurements/v0.3.0.xsd</file>
         <file>schema/multisize_measurements/v0.4.0.xsd</file>

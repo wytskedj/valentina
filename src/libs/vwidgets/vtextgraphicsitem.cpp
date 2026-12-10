@@ -293,6 +293,12 @@ void VTextGraphicsItem::SetSVGFontPointSize(int pointSize)
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+auto VTextGraphicsItem::boundingRect() const -> QRectF
+{
+    return m_rectBoundingBox;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
 /**
  * @brief VTextGraphicsItem::paint redraws the item content
  * @param painter pointer to the QPainter in use
@@ -303,7 +309,13 @@ void VTextGraphicsItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
 {
     Q_UNUSED(widget)
     Q_UNUSED(option)
-    painter->fillRect(m_rectBoundingBox, VSceneStylesheet::PatternPieceStyle().LabelBackgroundColor());
+    // The piece label is text on the pattern and nothing behind it. The pattern label keeps the pale block it always
+    // had: the same line used to fill both, and only the piece label loses it.
+    if (m_itemType != PieceLabel)
+    {
+        painter->fillRect(m_rectBoundingBox, VSceneStylesheet::PatternPieceStyle().LabelBackgroundColor());
+    }
+
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     painter->setPen(VSceneStylesheet::PatternPieceStyle().LabelTextColor());
 
@@ -314,7 +326,7 @@ void VTextGraphicsItem::paint(QPainter *painter, const QStyleOptionGraphicsItem 
     {
         // outline the rectangle
         painter->setPen(QPen(VSceneStylesheet::PatternPieceStyle().LabelModeColor(), 2, Qt::DashLine));
-        painter->drawRect(boundingRect().adjusted(1, 1, -1, -1));
+        painter->drawRect(m_rectBoundingBox.adjusted(1, 1, -1, -1));
 
         if (m_eMode != mRotate)
         {
@@ -429,13 +441,39 @@ auto VTextGraphicsItem::IsContained(QRectF rectBB, qreal dRot, qreal &dX, qreal 
 
 //---------------------------------------------------------------------------------------------------------------------
 /**
- * @brief VTextGraphicsItem::UpdateData Updates the detail label
+ * @brief VTextGraphicsItem::PreparePieceLabelData builds the detail label text for this item without touching the
+ * item. Safe on a worker thread; see ApplyPieceLabelData for why the two steps are split.
+ */
+auto VTextGraphicsItem::PreparePieceLabelData(const VPieceLabelInfo &info) const -> VTextManager
+{
+    VTextManager text = m_tm;
+    text.UpdatePieceLabelInfo(info);
+    return text;
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief VTextGraphicsItem::ApplyPieceLabelData puts a prepared text manager into the item. The GUI thread only: the
+ * geometry change below makes QGraphicsScene start its update timer, and a timer may only be started on the thread
+ * that owns the scene.
+ */
+void VTextGraphicsItem::ApplyPieceLabelData(const VTextManager &text)
+{
+    m_tm = text;
+    UpdateBox();
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+/**
+ * @brief VTextGraphicsItem::UpdatePieceLabelData updates the detail label in one step. The GUI thread only; a worker
+ * prepares the text with PreparePieceLabelData and the GUI thread applies it.
  */
 void VTextGraphicsItem::UpdatePieceLabelData(const VPieceLabelInfo &info)
 {
-    m_tm.UpdatePieceLabelInfo(info);
+    ApplyPieceLabelData(PreparePieceLabelData(info));
 }
 
+//---------------------------------------------------------------------------------------------------------------------
 //---------------------------------------------------------------------------------------------------------------------
 /**
  * @brief VTextGraphicsItem::UpdateData Updates the pattern label
@@ -692,7 +730,7 @@ void VTextGraphicsItem::hoverEnterEvent(QGraphicsSceneHoverEvent *pME)
  */
 void VTextGraphicsItem::UpdateBox()
 {
-    update(m_rectBoundingBox);
+    update(boundingRect());
 }
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -880,7 +918,7 @@ void VTextGraphicsItem::PaintLabel(QPainter *painter)
 //---------------------------------------------------------------------------------------------------------------------
 void VTextGraphicsItem::PaintLabelOutlineFont(QPainter *painter)
 {
-    const QRectF boundingRect = this->boundingRect();
+    const QRectF boundingRect = m_rectBoundingBox;
     const int iW = qFloor(boundingRect.width());
     const QVector<TextLine> labelLines = m_tm.GetLabelSourceLines(iW, m_tm.GetFont());
     bool const textAsPaths = VAbstractApplication::VApp()->Settings()->GetSingleStrokeOutlineFont();
@@ -921,7 +959,7 @@ void VTextGraphicsItem::PaintLabelSVGFont(QPainter *painter)
     pen.setWidthF(penWidth);
     painter->setPen(pen);
 
-    const QRectF boundingRect = this->boundingRect().adjusted(-penWidth, -penWidth, -penWidth, -penWidth);
+    const QRectF boundingRect = m_rectBoundingBox.adjusted(-penWidth, -penWidth, -penWidth, -penWidth);
 
     const qreal iW = boundingRect.width();
     const QVector<TextLine> labelLines = m_tm.GetLabelSourceLines(qFloor(iW), svgFont, penWidth / 2);

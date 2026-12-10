@@ -59,6 +59,24 @@ private slots:
     void ConvertedSplinePathGetsNewAttributes();
     // The size chart a pattern takes its measurements from survives a reload, and a pattern without one reads as empty
     void SizeChartSourceRoundTrip();
+    // A chart on a pattern saved before the chart existed drops the old measurement file and lifts the version
+    void ChartOnAnOldFormatPatternIsSavedWithIt();
+    // The same pattern without a chart keeps its measurement file and its version
+    void APatternWithoutAChartKeepsItsMeasurementFile();
+    // The pattern the report came from, converted and given the chart, when this machine holds it
+    void TheMaintainersOldPatternTakesTheChart();
+    // The chart's row hw feeds the measurement the pattern calls @hw, and A3 stands where the chart puts it
+    void TheChartFeedsTheCustomMeasurementsThePatternNames();
+    // The graded size stack and its anchor point survive a reload, and a pattern without them reads as empty
+    void GradedSizesRoundTrip();
+
+    // A piece label filled in by hand survives a save and reload, and the file still validates.
+    void PieceLabelFormRoundTrip();
+    void AnOldLabelWithAPictureStillOpens();
+    // The anchor list must hold real points only; a curve or a stale record must not end the program
+    void GradedAnchorCandidatesSkipNonPoints();
+    // A 1.2.4 pattern kept the graded stack on the pattern; 1.2.5 moves it to the piece holding the anchor
+    void GradedStackMovesToThePiece();
 
 private:
     Q_DISABLE_COPY_MOVE(TST_VAbstractPattern) // NOLINT

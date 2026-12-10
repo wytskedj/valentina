@@ -31,18 +31,33 @@
 #include "../ifc/xml/vdomdocument.h"
 #include "../ifc/xml/vpatternconverter.h"
 #include "../ifc/xml/vpatterngraph.h"
+#include "../ifc/xml/vvitconverter.h"
+#include "../ifc/xml/vsizechartconverter.h"
+#include "../vformat/vmeasurements.h"
+#include "../vgeometry/varc.h"
 #include "../vgeometry/vpointf.h"
 #include "../vgeometry/vspline.h"
 #include "../vgeometry/vsplinepath.h"
 #include "../vgeometry/vsplinepoint.h"
 #include "../vmisc/literals.h"
 #include "../vmisc/vabstractvalapplication.h"
+#include "../vformat/vsizechart.h"
+#include "../vpatterndb/calculator.h"
+#include "../vpatterndb/variables/vmeasurement.h"
+#include "../vpatterndb/vcontainer.h"
+#include "../vpatterndb/vpiece.h"
+#include "../vpatterndb/vpiecenode.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolspline.h"
+#include "../vtools/tools/drawTools/toolpoint/toolsinglepoint/toollinepoint/vtoolendline.h"
 #include "../vtools/tools/drawTools/toolcurve/vtoolsplinepath.h"
+#include "../vtools/tools/vtoolseamallowance.h"
 #include "../vtools/undocommands/renameobject.h"
 
 #include <QElapsedTimer>
 #include <QFile>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QTemporaryFile>
 #include <QtTest>
@@ -615,4 +630,668 @@ void TST_VAbstractPattern::SizeChartSourceRoundTrip()
     reloaded.SetSizeChartColumn(QString());
     QCOMPARE(reloaded.SizeChartPath(), QString());
     QCOMPARE(reloaded.SizeChartColumn(), QString());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+namespace
+{
+//---------------------------------------------------------------------------------------------------------------------
+// A pattern as it was written before a chart could be recorded: the version says 0.9.6 and <measurements> names the
+// measurement file it used to read.
+auto WriteOldFormatPattern(const QString &fileName) -> bool
+{
+    QFile out(fileName);
+    if (not out.open(QIODevice::WriteOnly))
+    {
+        return false;
+    }
+
+    const QString content = QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                                           "<pattern><version>0.9.6</version><unit>cm</unit>"
+                                           "<measurements path=\"../Beginnerscursus/maat rok 36.vit\"/>"
+                                           "<increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details/></draw></pattern>");
+    return out.write(content.toUtf8()) > 0;
+}
+} // namespace
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::ChartOnAnOldFormatPatternIsSavedWithIt()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+    QVERIFY(WriteOldFormatPattern(fileName));
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+    QCOMPARE(doc.GetFormatVersionStr(), u"0.9.6"_s);
+    QCOMPARE(doc.MPath(), u"../Beginnerscursus/maat rok 36.vit"_s);
+
+    // What MainWindow::LoadSizeChart does once the chart's column has been applied to the pattern container.
+    const bool promoted = doc.RecordSizeChart(u"../Basismaten/maattabel rok.vszc"_s, u"32"_s);
+    QVERIFY2(promoted, "a chart cannot be recorded in the old format, so the document's version has to move");
+    QCOMPARE(doc.MPath(), QString());
+    QCOMPARE(doc.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(doc.SizeChartColumn(), u"32"_s);
+
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    QFile saved(savedName);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QString written = QString::fromUtf8(saved.readAll());
+    saved.close();
+
+    const QRegularExpressionMatch measurements = QRegularExpression(u"<measurements[^>]*>"_s).match(written);
+    QVERIFY2(measurements.hasMatch(), "the saved pattern has no measurements element");
+
+    const QString version = written.section(u"<version>"_s, 1, 1).section(u"</version>"_s, 0, 0);
+    qInfo("saved measurements element: %s", qUtf8Printable(measurements.captured(0)));
+    qInfo("saved version: %s", qUtf8Printable(version));
+
+    QVERIFY2(measurements.captured(0).contains(u"sizeChartPath=\"../Basismaten/maattabel rok.vszc\""_s),
+             qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(measurements.captured(0).contains(u"sizeChartColumn=\"32\""_s),
+             qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(not measurements.captured(0).contains(u"path="_s),
+             qUtf8Printable(u"the old measurement file is still on the pattern: %1"_s.arg(measurements.captured(0))));
+    QCOMPARE(version, VPatternConverter::PatternMaxVerStr);
+
+    // And a reader accepts what was written, chart included.
+    VPatternConverter converter(savedName);
+    QCOMPARE(converter.GetFormatVersionStr(), VPatternConverter::PatternMaxVerStr);
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(converter.Convert());
+    QCOMPARE(reloaded.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(reloaded.SizeChartColumn(), u"32"_s);
+    QCOMPARE(reloaded.MPath(), QString());
+
+    // The numbers the pattern's formulas read come from the chart column, not from the file that was dropped.
+    VSizeChart chart(Unit::Cm);
+    QVERIFY(chart.AddSize(u"32"_s));
+    QVERIFY(chart.AddRow(u"rl"_s, u"ruglengte"_s));
+    QVERIFY(chart.AddRow(u"tw"_s, u"taillewijdte"_s));
+    QVERIFY(chart.AddRow(u"hw"_s, u"heupwijdte"_s));
+    QVERIFY(chart.AddRow(u"hh"_s, u"heuphoogte"_s));
+    QVERIFY(chart.AddRow(u"tu"_s, u"tailleuitname"_s));
+    chart.SetFormula(u"tu"_s, u"(hw-tw)/2"_s);
+    chart.SetValue(u"rl"_s, u"32"_s, 50.);
+    chart.SetValue(u"tw"_s, u"32"_s, 59.5);
+    chart.SetValue(u"hw"_s, u"32"_s, 84.);
+    chart.SetValue(u"hh"_s, u"32"_s, 19.);
+
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    QVERIFY2(chart.ApplyColumn(&data, u"32"_s, &error), qUtf8Printable(error));
+
+    // qmuParser caches the variable pointers of one instance, so every formula gets its own calculator.
+    const auto eval = [&data](const QString &formula)
+    {
+        Calculator calculator;
+        return calculator.EvalFormula(data.DataVariables(), formula);
+    };
+
+    QCOMPARE(eval(u"tw"_s), 59.5);
+    QCOMPARE(eval(u"hw"_s), 84.);
+    QCOMPARE(eval(u"tu"_s), 12.25);
+    QCOMPARE(eval(u"hw-tw"_s), 24.5);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The pattern behind this change names its own measurements `@hw` in its formulas, and a chart row cannot carry the
+// '@'. The row therefore has to land under the name the formulas use, or the chart changes nothing.
+void TST_VAbstractPattern::TheChartFeedsTheCustomMeasurementsThePatternNames()
+{
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString source = documents + u"/Valentina/test nieuwe versie/rok testversie.val"_s;
+    const QString chartFile = documents + u"/Valentina/Basismaten/maattabel rok.vszc"_s;
+
+    if (not QFileInfo::exists(source) || not QFileInfo::exists(chartFile))
+    {
+        QSKIP("this machine does not hold the pattern the report came from");
+    }
+
+    // Work on a copy: converting a pattern leaves a reserve file next to it.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString patternFile = dir.filePath(u"rok testversie.val"_s);
+    QVERIFY(QFile::copy(source, patternFile));
+
+    VPatternConverter converter(patternFile);
+    const QString converted = converter.Convert();
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    VSizeChartConverter chartConverter(chartFile);
+    VSizeChart chart(Unit::Cm);
+    chart.setXMLContent(chartConverter.Convert());
+    if (not chart.Sizes().contains(u"32"_s))
+    { // The chart is a working file: its columns were renamed to A to G on 08-12, and this test then has nothing
+        // to apply. That the pattern still asks for 32 is the point of the check below, not a fault of the chart.
+        QSKIP("the chart on this machine no longer holds the size 32 column");
+    }
+
+    // The pattern writes `@hw` and `@rl` in its formulas, while the chart rows are `hw` and `rl`: the value has to go
+    // where the formulas look for it, not next to it under a name nothing reads.
+    const QHash<QString, QString> names = doc.SizeChartVariableNames(chart.RowNames());
+    QCOMPARE(names.value(u"hw"_s), u"@hw"_s);
+    QCOMPARE(names.value(u"rl"_s), u"@rl"_s);
+
+    // The pattern measures in millimetres, the chart in centimetres.
+    VAbstractValApplication::VApp()->SetPatternUnits(Unit::Mm);
+    Unit const unit = Unit::Mm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    QString error;
+    QVERIFY2(chart.ApplyColumn(&data, u"32"_s, &error, names), qUtf8Printable(error));
+
+    // qmuParser caches the variable pointers of one instance, so every formula gets its own calculator.
+    const auto eval = [&data](const QString &formula)
+    {
+        Calculator calculator;
+        return calculator.EvalFormula(data.DataVariables(), formula);
+    };
+
+    // 84 cm of the chart is 840 mm of the pattern, under the name the pattern uses.
+    QCOMPARE(eval(u"@hw"_s), 840.);
+
+    // A row the pattern does not name itself keeps its own name.
+    QCOMPARE(eval(u"tw"_s), 595.);
+
+    // The geometry the pattern describes: a base point, A1 below it by @hh, and A3 beside A1 by a length the pattern
+    // writes for itself, (0.5* @hw)+10.
+    QFile convertedFile(converted);
+    QVERIFY(convertedFile.open(QIODevice::ReadOnly));
+    const QString text = QString::fromUtf8(convertedFile.readAll());
+    convertedFile.close();
+
+    const auto pointElement = [&text](const QString &id)
+    {
+        return QRegularExpression(u"<point [^>]*id=\""_s + id + u"\"[^>]*>"_s).match(text);
+    };
+    const auto attribute = [](const QString &element, const QString &name)
+    {
+        return QRegularExpression(name + u"=\"([^\"]*)\""_s).match(element).captured(1);
+    };
+
+    const QRegularExpressionMatch a = pointElement(u"1"_s);
+    QVERIFY2(a.hasMatch(), qUtf8Printable(text.section(u"<draw>"_s, 1, 1).left(400)));
+    const qreal ax = QLocale::c().toDouble(attribute(a.captured(0), u"x"_s));
+    const qreal ay = QLocale::c().toDouble(attribute(a.captured(0), u"y"_s));
+    data.AddGObject(QSharedPointer<VGObject>(new VPointF(ax, ay, u"A"_s, 1)));
+    doc.PatternGraph()->AddVertex(1, VNodeType::TOOL, NULL_ID);
+
+    VToolEndLineInitData a1Init;
+    a1Init.id = 2;
+    a1Init.name = u"A1"_s;
+    a1Init.formulaLength = attribute(pointElement(u"2"_s).captured(0), u"length"_s);
+    a1Init.formulaAngle = attribute(pointElement(u"2"_s).captured(0), u"angle"_s);
+    a1Init.basePointId = 1;
+    a1Init.data = &data;
+    a1Init.doc = &doc;
+    a1Init.parse = Document::FullLiteParse;
+    a1Init.typeCreation = Source::FromFile;
+    QVERIFY2(VToolEndLine::Create(a1Init) == nullptr, "a parse-time creation only fills the container");
+
+    const QRegularExpressionMatch a3 = pointElement(u"4"_s);
+    QVERIFY2(a3.hasMatch(), qUtf8Printable(text.section(u"<draw>"_s, 1, 1).left(400)));
+    QCOMPARE(attribute(a3.captured(0), u"length"_s), u"(0.5* @hw)+10"_s);
+
+    VToolEndLineInitData a3Init;
+    a3Init.id = 4;
+    a3Init.name = u"A3"_s;
+    a3Init.formulaLength = attribute(a3.captured(0), u"length"_s);
+    a3Init.formulaAngle = attribute(a3.captured(0), u"angle"_s);
+    a3Init.basePointId = 2;
+    a3Init.data = &data;
+    a3Init.doc = &doc;
+    a3Init.parse = Document::FullLiteParse;
+    a3Init.typeCreation = Source::FromFile;
+    QVERIFY2(VToolEndLine::Create(a3Init) == nullptr, "a parse-time creation only fills the container");
+
+    const QSharedPointer<VPointF> a1Point = VAbstractPattern::GeometricPoint(&data, 2);
+    const QSharedPointer<VPointF> a3Point = VAbstractPattern::GeometricPoint(&data, 4);
+    QVERIFY2(not a1Point.isNull(), "A1 is not in the container");
+    QVERIFY2(not a3Point.isNull(), "A3 was not created");
+
+    // The container holds pixels; the pattern measures in millimetres.
+    const qreal distance = VAbstractValApplication::VApp()->fromPixel(
+        QLineF(a1Point->toQPointF(), a3Point->toQPointF()).length());
+    qInfo("A1 to A3 after the chart: %.3f mm", distance);
+    QCOMPARE(distance, 430.);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The report behind this change came from a person applying a chart to a pattern saved at 0.9.6. This walks that file
+// when the machine has it, and says nothing when it does not.
+void TST_VAbstractPattern::TheMaintainersOldPatternTakesTheChart()
+{
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString folder = documents + u"/Valentina/test nieuwe versie/"_s;
+    const QString chartFile = documents + u"/Valentina/Basismaten/maattabel rok.vszc"_s;
+
+    // The person saved the pattern in the current format once the chart reached it, so the file itself is no longer
+    // the 0.9.6 one the report was about. The editor keeps the version it replaced beside it, and that copy still
+    // holds the old format this test exists to prove.
+    const QStringList candidates = {folder + u"rok testversie.val"_s,
+                                    folder + u"rok testversie(v0.9.6).val.bak"_s};
+
+    QString source;
+    for (const QString &candidate : candidates)
+    {
+        if (not QFileInfo::exists(candidate))
+        {
+            continue;
+        }
+
+        QFile file(candidate);
+        if (file.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(file.read(4096)).contains(u"<version>%1</version>"_s.arg(u"0.9.6"_s)))
+        {
+            source = candidate;
+            break;
+        }
+    }
+
+    if (source.isEmpty() || not QFileInfo::exists(chartFile))
+    {
+        QSKIP("this machine does not hold the old pattern the report came from");
+    }
+
+    // Work on a copy: converting a pattern leaves a reserve file next to it.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString patternFile = dir.filePath(u"rok testversie.val"_s);
+    QVERIFY(QFile::copy(source, patternFile));
+
+    QString error;
+    VPatternConverter converter(patternFile);
+    QCOMPARE(converter.GetFormatVersionStr(), u"0.9.6"_s);
+
+    const QString converted = converter.Convert();
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    {
+        QFile convertedFile(converted);
+        QVERIFY(convertedFile.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(convertedFile.readAll());
+        qInfo("converted version: %s, measurements element: %s",
+              qUtf8Printable(text.section(u"<version>"_s, 1, 1).section(u"</version>"_s, 0, 0)),
+              qUtf8Printable(QRegularExpression(u"<measurements[^>]*>"_s).match(text).captured(0)));
+    }
+
+    QVERIFY2(doc.MPath().endsWith(u"maat rok 36.vit"_s), qUtf8Printable(doc.MPath()));
+    QVERIFY(doc.SizeChartPath().isEmpty());
+
+    // What MainWindow::LoadSizeChart does, in the same order.
+    const bool promoted = doc.RecordSizeChart(u"../Basismaten/maattabel rok.vszc"_s, u"32"_s);
+    QVERIFY2(not promoted, "the document was already converted when it was opened");
+
+    QCOMPARE(doc.MPath(), QString());
+    QCOMPARE(doc.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(doc.SizeChartColumn(), u"32"_s);
+
+    const QString savedName = dir.filePath(u"rok testversie.val"_s) + u".saved"_s;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    QFile saved(savedName);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QString written = QString::fromUtf8(saved.readAll());
+    saved.close();
+
+    const QRegularExpressionMatch measurements = QRegularExpression(u"<measurements[^>]*>"_s).match(written);
+    QVERIFY(measurements.hasMatch());
+    qInfo("saved measurements element: %s", qUtf8Printable(measurements.captured(0)));
+    qInfo("saved version: %s",
+          qUtf8Printable(written.section(u"<version>"_s, 1, 1).section(u"</version>"_s, 0, 0)));
+
+    QVERIFY2(measurements.captured(0).contains(u"sizeChartPath=\"../Basismaten/maattabel rok.vszc\""_s),
+             qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(not measurements.captured(0).contains(u"path="_s), qUtf8Printable(measurements.captured(0)));
+    QVERIFY2(written.contains(u"<version>%1</version>"_s.arg(VPatternConverter::PatternMaxVerStr)),
+             qUtf8Printable(written.section(u"<version>"_s, 0, 1)));
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(savedName);
+    QCOMPARE(reloaded.SizeChartPath(), u"../Basismaten/maattabel rok.vszc"_s);
+    QCOMPARE(reloaded.SizeChartColumn(), u"32"_s);
+    QCOMPARE(reloaded.MPath(), QString());
+
+    // The numbers the pattern's own formulas ask for: its formulas use @tu, @hw and the rest of these rows.
+    VSizeChartConverter chartConverter(chartFile);
+    VSizeChart chart(Unit::Cm);
+    chart.setXMLContent(chartConverter.Convert());
+    if (not chart.Sizes().contains(u"32"_s))
+    { // The stored document keeps 32 - that is what the assertions above prove - but the chart it names has been
+        // renamed, so the numbers of that column cannot be read here anymore.
+        QSKIP("the chart on this machine no longer holds the size 32 column");
+    }
+
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    QVERIFY2(chart.ApplyColumn(&data, u"32"_s, &error), qUtf8Printable(error));
+
+    const auto eval = [&data](const QString &formula)
+    {
+        Calculator calculator;
+        return calculator.EvalFormula(data.DataVariables(), formula);
+    };
+
+    qInfo("row values: tw %f, hw %f, tu %f", eval(u"tw"_s), eval(u"hw"_s), eval(u"tu"_s));
+    QCOMPARE(eval(u"tw"_s), 59.5);
+    QCOMPARE(eval(u"hw"_s), 84.);
+    QCOMPARE(eval(u"tu"_s), 12.25);
+    QCOMPARE(eval(u"hw - tu"_s), 71.75);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::APatternWithoutAChartKeepsItsMeasurementFile()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+    QVERIFY(WriteOldFormatPattern(fileName));
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+    QCOMPARE(doc.GetFormatVersionStr(), u"0.9.6"_s);
+
+    // Nothing of the chart route runs: the pattern keeps the measurements it was saved with.
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    QFile saved(savedName);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QString written = QString::fromUtf8(saved.readAll());
+    saved.close();
+
+    QVERIFY2(written.contains(u"<version>0.9.6</version>"_s), qUtf8Printable(written));
+    QVERIFY2(written.contains(u"path=\"../Beginnerscursus/maat rok 36.vit\""_s), qUtf8Printable(written));
+    QVERIFY2(not written.contains(u"sizeChartPath"_s), qUtf8Printable(written));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The hand-filled label fields are written by the piece writer and read back unchanged, the file validates against the
+// schema it stamps, and the picture and the interfacing flag it used to carry are neither written nor needed to open
+// an older file.
+void TST_VAbstractPattern::PieceLabelFormRoundTrip()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details/>"
+                                           "</draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+
+    VPiece piece;
+    piece.SetName(QStringLiteral("Front"));
+    piece.GetPieceLabelData().SetPatternName(QStringLiteral("Rok"));
+    piece.GetPieceLabelData().SetPartName(QStringLiteral("Voorpand"));
+    piece.GetPieceLabelData().SetCutQuantity(2);
+
+    QDomElement detail = doc.createElement(VAbstractPattern::TagDetail);
+    doc.SetAttribute(detail, VDomDocument::AttrId, static_cast<quint32>(9));
+    doc.SetAttribute(detail, VAbstractPattern::AttrName, QStringLiteral("Front"));
+    QDomElement nodes = doc.createElement(VAbstractPattern::TagNodes);
+    QDomElement node = doc.createElement(VAbstractPattern::TagNode);
+    doc.SetAttribute(node, QStringLiteral("idObject"), static_cast<quint32>(5));
+    doc.SetAttribute(node, VAbstractPattern::AttrType, QStringLiteral("NodePoint"));
+    nodes.appendChild(node);
+    VToolSeamAllowance::AddPatternPieceData(&doc, detail, piece);
+    detail.appendChild(nodes);
+
+    QDomElement detailsElement = doc.documentElement().firstChildElement(QStringLiteral("draw"))
+                                     .firstChildElement(QStringLiteral("details"));
+    QVERIFY(not detailsElement.isNull());
+    detailsElement.appendChild(detail);
+
+    const QByteArray saved = doc.toByteArray();
+    QString error;
+    QVERIFY2(VDomDocument::ValidateXMLData(VPatternConverter::CurrentSchema, saved, fileName, error),
+             qUtf8Printable(error));
+
+    // The piece writer names the fields the reader looks for.
+    const QDomElement data = detail.firstChildElement(VAbstractPattern::TagData);
+    QVERIFY(not data.isNull());
+    QCOMPARE(data.attribute(VAbstractPattern::AttrPatternName), QStringLiteral("Rok"));
+    QCOMPARE(data.attribute(VAbstractPattern::AttrPartName), QStringLiteral("Voorpand"));
+    QCOMPARE(data.attribute(VAbstractPattern::AttrCutQuantity), QStringLiteral("2"));
+
+    // Nothing writes the interfacing flag or the picture any more, and a label with nothing filled in writes no form
+    // attributes at all, so an untouched piece keeps its old file shape.
+    QVERIFY(not data.hasAttribute(VAbstractPattern::AttrInterfacing));
+    QVERIFY(not data.hasAttribute(QStringLiteral("showLogo")));
+    QVERIFY(data.firstChildElement(QStringLiteral("logo")).isNull());
+
+    VPiece plain;
+    plain.SetName(QStringLiteral("Back"));
+    QDomElement plainDetail = doc.createElement(VAbstractPattern::TagDetail);
+    doc.SetAttribute(plainDetail, VDomDocument::AttrId, static_cast<quint32>(14));
+    doc.SetAttribute(plainDetail, VAbstractPattern::AttrName, QStringLiteral("Back"));
+    VToolSeamAllowance::AddPatternPieceData(&doc, plainDetail, plain);
+
+    const QDomElement plainData = plainDetail.firstChildElement(VAbstractPattern::TagData);
+    QVERIFY(not plainData.isNull());
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrPatternName));
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrPartName));
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrCutQuantity));
+    QVERIFY(not plainData.hasAttribute(VAbstractPattern::AttrInterfacing));
+    QVERIFY(plainData.firstChildElement(QStringLiteral("logo")).isNull());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// A pattern saved while the label could carry a picture declares showLogo and a <logo> child. The 1.2.7 schema still
+// declares them, so that file validates and opens; the reader (VPattern::ParsePieceDataTag) reads the three label
+// fields and drops the rest.
+void TST_VAbstractPattern::AnOldLabelWithAPictureStillOpens()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><data letter='' annotation=''"
+                                           " patternName='Rok' partName='Voorpand' cutQuantity='2'"
+                                           " interfacing='true' showLogo='false'>"
+                                           "<line text='Rok' bold='false' italic='false' alignment='0' sfIncrement='0'/>"
+                                           "<logo fileName='logo.svg'>&lt;svg xmlns='http://www.w3.org/2000/svg'/&gt;</logo>"
+                                           "</data><nodes><node idObject='5' type='NodePoint'/></nodes></detail>"
+                                           "</details></draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    QString error;
+    QVERIFY2(VDomDocument::ValidateXMLData(VPatternConverter::CurrentSchema, content.toUtf8(), fileName, error),
+             qUtf8Printable(error));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedSizesRoundTrip()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>%1</version><unit>cm</unit>"
+                                           "<measurements path=''/><increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><nodes>"
+                                           "<node idObject='5' type='NodePoint'/>"
+                                           "<node idObject='6' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "<detail id='14' name='Back'><nodes>"
+                                           "<node idObject='11' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "</details></draw></pattern>")
+                                .arg(VPatternConverter::PatternMaxVerStr);
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    TestDoc doc;
+    doc.setXMLContent(fileName);
+
+    // A pattern that never opened the graded stack reads as empty, not as a stale choice.
+    QCOMPARE(doc.PieceGradedSizes(9), QStringList());
+    QCOMPARE(doc.PieceGradedAnchorId(9), 0U);
+    QVERIFY(doc.GradedPieces().isEmpty());
+
+    const QStringList sizes{QStringLiteral("40"), QStringLiteral("42"), QStringLiteral("44")};
+    doc.SetPieceGradedSizes(9, sizes);
+    doc.SetPieceGradedAnchorId(9, 5U);
+    doc.SetPieceGradedSizes(14, QStringList{QStringLiteral("40"), QStringLiteral("42")});
+    doc.SetPieceGradedAnchorId(14, 11U);
+
+    // The choice sits on the piece, so the second piece keeps its own point.
+    QCOMPARE(doc.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(doc.PieceGradedAnchorId(14), 11U);
+    QCOMPARE(doc.GradedPieces().size(), 2);
+
+    const QString savedName = fileName + QStringLiteral(".saved");
+    QString error;
+    QVERIFY2(doc.SaveDocument(savedName, error), qUtf8Printable(error));
+
+    VPatternConverter converter(savedName);
+    QCOMPARE(converter.GetFormatVersionStr(), VPatternConverter::PatternMaxVerStr);
+
+    TestDoc reloaded;
+    reloaded.setXMLContent(converter.Convert());
+    QCOMPARE(reloaded.PieceGradedSizes(9), sizes);
+    QCOMPARE(reloaded.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(reloaded.PieceGradedAnchorId(14), 11U);
+
+    reloaded.SetPieceGradedSizes(9, QStringList());
+    reloaded.SetPieceGradedAnchorId(9, 0U);
+    QCOMPARE(reloaded.PieceGradedSizes(9), QStringList());
+    QCOMPARE(reloaded.PieceGradedAnchorId(9), 0U);
+    QCOMPARE(reloaded.PieceGradedAnchorId(14), 11U);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedAnchorCandidatesSkipNonPoints()
+{
+    Unit const unit = Unit::Cm;
+    VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    const quint32 pointId = data.AddGObject(QSharedPointer<VPointF>::create(VPointF(10., 20., u"P1"_s)));
+    const quint32 arcId =
+        data.AddGObject(QSharedPointer<VArc>::create(VArc(VPointF(0., 0., u"Center"_s), 10., 0., 90.)));
+    // A history record can outlive its object: this id is in no container at all.
+    const quint32 goneId = arcId + 100;
+
+    VPiece piece;
+    QVector<VPieceNode> nodes;
+    nodes.append(VPieceNode(pointId, Tool::SinglePoint, true));
+    nodes.append(VPieceNode(arcId, Tool::Arc, true));
+    nodes.append(VPieceNode(goneId, Tool::EndLine, true));
+    piece.GetPath().SetNodes(nodes);
+
+    // A curve and a stale record must be skipped, not turned into anchors.
+    const QVector<quint32> candidates = VAbstractPattern::PieceAnchorCandidates(&data, piece);
+    QCOMPARE(candidates.size(), 1);
+    QCOMPARE(candidates.at(0), pointId);
+
+    // The lookup behind that filter answers null instead of throwing VExceptionBadId out of the window.
+    QVERIFY(not VAbstractPattern::GeometricPoint(&data, pointId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, arcId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, goneId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(nullptr, pointId).isNull());
+    QVERIFY(VAbstractPattern::GeometricPoint(&data, NULL_ID).isNull());
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VAbstractPattern::GradedStackMovesToThePiece()
+{
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const QString fileName = file.fileName();
+    file.close();
+
+    // A 1.2.4 file keeps the stack and its anchor on <measurements>; the anchor is a node of the first piece.
+    const QString content = QStringLiteral("<?xml version='1.0' encoding='UTF-8'?>\n"
+                                           "<pattern><version>1.2.4</version><unit>cm</unit>"
+                                           "<measurements path='' gradedSizes='1 2' gradedAnchor='5'/>"
+                                           "<increments/><previewCalculations/>"
+                                           "<draw><calculation/><modeling/><details>"
+                                           "<detail id='9' name='Front'><nodes>"
+                                           "<node idObject='5' type='NodePoint'/>"
+                                           "<node idObject='6' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "<detail id='14' name='Back'><nodes>"
+                                           "<node idObject='11' type='NodePoint'/>"
+                                           "</nodes></detail>"
+                                           "</details></draw></pattern>");
+    {
+        QFile out(fileName);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(content.toUtf8());
+    }
+
+    VPatternConverter converter(fileName);
+    const QString converted = converter.Convert();
+    QVERIFY(not converted.isEmpty());
+
+    TestDoc doc;
+    doc.setXMLContent(converted);
+
+    // The piece that holds the anchor keeps the stack; the other piece stays out of it.
+    QCOMPARE(doc.PieceGradedSizes(9), QStringList({QStringLiteral("1"), QStringLiteral("2")}));
+    QCOMPARE(doc.PieceGradedAnchorId(9), 5U);
+    QCOMPARE(doc.PieceGradedSizes(14), QStringList());
+    QCOMPARE(doc.PieceGradedAnchorId(14), 0U);
+    QCOMPARE(doc.GradedPieces(), QVector<quint32>{9});
+
+    // Before 1.2.6 the stack drew no allowance, so a converted file asks for none.
+    QCOMPARE(doc.PieceGradedSeamAllowance(9), false);
+    QCOMPARE(doc.PieceGradedSeamAllowance(14), false);
+
+    // Nothing is left on the pattern itself.
+    const QDomNodeList measurements = doc.elementsByTagName(QStringLiteral("measurements"));
+    QVERIFY(measurements.size() == 1);
+    QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedSizes")));
+    QVERIFY(not measurements.at(0).toElement().hasAttribute(QStringLiteral("gradedAnchor")));
+
+    // The allowance switch is the piece's own, and it is written on the same element as the sizes.
+    doc.SetPieceGradedSeamAllowance(9, true);
+    QCOMPARE(doc.PieceGradedSeamAllowance(9), true);
+    QCOMPARE(doc.PieceGradedSeamAllowance(14), false);
+
+    const QDomNodeList details = doc.elementsByTagName(QStringLiteral("detail"));
+    QVERIFY(details.size() == 2);
+    QCOMPARE(details.at(0).toElement().attribute(QStringLiteral("gradedSeamAllowance")), QStringLiteral("true"));
+    QVERIFY(not details.at(1).toElement().hasAttribute(QStringLiteral("gradedSeamAllowance")));
 }

@@ -70,6 +70,9 @@ private slots:
     void RemoveRow();
     void AddSize();
     void RemoveSize();
+    // A size column's header is its key, so a rename is a document change like a typed value.
+    void RenameSizeColumn(int column);
+    void RenameSelectedSize();
     void ItemChanged(QTableWidgetItem *item);
     void Save();
     void SaveAs();
@@ -96,11 +99,14 @@ private:
     QLabel *m_status{nullptr};
 
     bool m_filling{false};
+    bool m_refreshing{false};        // re-entry guard for the computed cells
     QHash<int, QString> m_rowNames{}; // table row to chart row name
 
     void InitChart();
     void InitControls();
     void FillTable();
+    void RefreshComputedCells();
+    void RestoreTablePosition(int row, int column, bool hadFocus);
     void UpdateButtonsState();
     void ShowEvaluationStatus(const QString &size);
     auto CurrentSizeHeader(int column) const -> QString;

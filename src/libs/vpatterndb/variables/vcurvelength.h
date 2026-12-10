@@ -29,6 +29,7 @@
 #ifndef VCURVELENGTH_H
 #define VCURVELENGTH_H
 
+#include <QPointF>
 #include <QString>
 #include <QtGlobal>
 
@@ -45,9 +46,28 @@ public:
     VCurveLength(const quint32 &id, const quint32 &parentId, const VAbstractCurve *curve, Unit patternUnit);
     VCurveLength(const quint32 &id, const quint32 &parentId, const VAbstractCurve *baseCurve, const VSpline &spl,
                  Unit patternUnit, qint32 segment);
+
+    /**
+     * @brief VCurveLength length from the start of the curve to a point on it.
+     *
+     * The point usually comes from a tool that cuts the curve, so the name is the caller's to give; the
+     * curve's own length variable keeps the curve's name.
+     */
+    VCurveLength(const quint32 &id, const quint32 &parentId, const VAbstractCurve *curve, const QPointF &point,
+                 Unit patternUnit);
+
     VCurveLength(const VCurveLength &var);
     auto operator=(const VCurveLength &var) -> VCurveLength &;
     ~VCurveLength() override;
+
+    /**
+     * @brief GetDescription text for the variables list, empty for a plain curve length.
+     */
+    auto GetDescription() const -> QString;
+    void SetDescription(const QString &description);
+
+private:
+    QString m_description;
 };
 
 #endif // VCURVELENGTH_H

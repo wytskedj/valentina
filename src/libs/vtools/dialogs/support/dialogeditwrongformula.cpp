@@ -218,8 +218,10 @@ void DialogEditWrongFormula::ValChanged(int row)
         else if (ui->radioButtonLengthSpline->isChecked())
         {
             const bool specialUnits = false;
-            SetDescription(item->text(), *m_data->GetVariable<VCurveLength>(name)->GetValue(), specialUnits,
-                           tr("Curve length"));
+            const QSharedPointer<VCurveLength> curveLength = m_data->GetVariable<VCurveLength>(name);
+            const QString description = curveLength->GetDescription().isEmpty() ? tr("Curve length")
+                                                                              : curveLength->GetDescription();
+            SetDescription(item->text(), *curveLength->GetValue(), specialUnits, description);
         }
         else if (ui->radioButtonAngleLine->isChecked())
         {

@@ -43,8 +43,16 @@
 #include "../vpatterndb/vpiece.h"
 #include <QImage>
 #include <QPainter>
+#include <QGraphicsRectItem>
+#include <QGraphicsScene>
+#include <QGraphicsView>
 #include <QPolygonF>
+#include <QTimer>
 #include <QtTest>
+#include "../vwidgets/vtextgraphicsitem.h"
+#include <atomic>
+#include <cstdio>
+#include <thread>
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -119,6 +127,25 @@ auto ContainsProblem(const QStringList &problems, const QString &needle) -> bool
     return problems.size() == 1 && problems.constFirst().contains(needle);
 }
 
+//---------------------------------------------------------------------------------------------------------------------
+auto DarkPixels(const QImage &image, const QRectF &area) -> int
+{
+    const QRect box = area.toAlignedRect().intersected(image.rect());
+    int dark = 0;
+    for (int y = box.top(); y <= box.bottom(); ++y)
+    {
+        for (int x = box.left(); x <= box.right(); ++x)
+        {
+            if (qGray(image.pixel(x, y)) < 128)
+            {
+                ++dark;
+            }
+        }
+    }
+    return dark;
+}
+
+std::atomic_int g_timerWarnings{0}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 } // namespace
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -450,6 +477,297 @@ void TST_VPiece::PieceMaterialPlaceholder()
 }
 
 //---------------------------------------------------------------------------------------------------------------------
+// The label nobody filled in is empty on purpose: a piece without a label should not print a frame of empty lines.
+void TST_VPiece::EmptyFormDrawsNothing()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    QCOMPARE(manager.GetSourceLinesCount(), 0);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+void TST_VPiece::SimpleLabelLinesInOrder()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("Rok"));
+    info.labelData.SetPartName(QStringLiteral("Voorpand"));
+    info.labelData.SetCutQuantity(2);
+
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    // Values only: no field name, and nothing about interfacing, which the label no longer says at all.
+    QCOMPARE(manager.GetSourceLinesCount(), 3);
+    QCOMPARE(manager.GetSourceLine(0).qsText, QStringLiteral("Rok"));
+    QCOMPARE(manager.GetSourceLine(1).qsText, QStringLiteral("Voorpand"));
+    QCOMPARE(manager.GetSourceLine(2).qsText, QStringLiteral("2 keer knippen"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The cut count is always written, also when it is one: "1 keer knippen", never a missing line and never "1x".
+void TST_VPiece::TheCutCountIsWrittenEvenWhenItIsOne()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("basisrok"));
+    info.labelData.SetCutQuantity(1);
+
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    QCOMPARE(manager.GetSourceLinesCount(), 2);
+    QCOMPARE(manager.GetSourceLine(0).qsText, QStringLiteral("basisrok"));
+    QCOMPARE(manager.GetSourceLine(1).qsText, QStringLiteral("1 keer knippen"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// An old pattern keeps its template lines: the form is empty on both, so nothing about it changed.
+void TST_VPiece::TemplateStillDrawsWhenTheFormIsEmpty()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetLabelTemplate({{.line = QStringLiteral("%pLetter%")}});
+    info.labelData.SetLetter(QStringLiteral("A"));
+
+    VTextManager manager;
+    manager.UpdatePieceLabelInfo(info);
+
+    QCOMPARE(manager.GetSourceLinesCount(), 1);
+    QCOMPARE(manager.GetSourceLine(0).qsText, QStringLiteral("A"));
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// Counts the Qt warning QGraphicsScene prints when an item is changed from a thread it does not belong to.
+void TST_VPiece::TimerWarningIsDetected()
+{
+    g_timerWarnings = 0;
+    QtMessageHandler previous = qInstallMessageHandler(
+        +[](QtMsgType type, const QMessageLogContext &context, const QString &msg)
+        {
+            Q_UNUSED(type)
+            Q_UNUSED(context)
+            if (msg.contains(QStringLiteral("Timers cannot be started")))
+            {
+                ++g_timerWarnings;
+            }
+        });
+
+    QGraphicsScene scene;
+    QGraphicsView view(&scene);
+    view.resize(400, 300);
+    view.show();
+    QCoreApplication::processEvents();
+
+    QGraphicsRectItem piece;
+    piece.setRect(QRectF(0, 0, ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm)));
+    scene.addItem(&piece);
+    scene.setSceneRect(piece.boundingRect());
+
+    VTextGraphicsItem item(VTextGraphicsItem::PieceLabel, &piece);
+    item.SetFont(QFont(QStringLiteral("Arial"), 12));
+    QCoreApplication::processEvents();
+
+    std::thread worker([&item]() { item.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm)); });
+    worker.join();
+    QCoreApplication::processEvents();
+    qInstallMessageHandler(previous);
+
+    // If this stops at one, the label update can no longer reach the scene from a worker without the test seeing it.
+    QCOMPARE(g_timerWarnings.load(), 1);
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The background label update builds the text on a worker thread and changes the item on the GUI thread only.
+void TST_VPiece::WorkerLabelUpdateStartsNoTimer()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    VAbstractValApplication::VApp()->SetPatternUnits(unit);
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("Rok"));
+    info.labelData.SetPartName(QStringLiteral("Voorpand"));
+    info.labelData.SetCutQuantity(2);
+
+    g_timerWarnings = 0;
+    QtMessageHandler previous = qInstallMessageHandler(
+        +[](QtMsgType type, const QMessageLogContext &context, const QString &msg)
+        {
+            Q_UNUSED(type)
+            Q_UNUSED(context)
+            if (msg.contains(QStringLiteral("Timers cannot be started")))
+            {
+                ++g_timerWarnings;
+            }
+        });
+
+    QGraphicsScene scene;
+    QGraphicsView view(&scene);
+    view.resize(400, 300);
+    view.show();
+    QCoreApplication::processEvents();
+
+    QGraphicsRectItem piece;
+    piece.setRect(QRectF(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                         ToPixel(140, Unit::Mm)));
+    scene.addItem(&piece);
+    scene.setSceneRect(piece.boundingRect());
+    QCoreApplication::processEvents();
+
+    VTextGraphicsItem item(VTextGraphicsItem::PieceLabel, &piece);
+    item.SetFont(QFont(QStringLiteral("Arial"), 12));
+    item.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    QCoreApplication::processEvents();
+
+    // The way VToolSeamAllowance runs it: QtConcurrent::run prepares, the watcher's finished handler applies.
+    VTextManager prepared;
+    std::thread worker([&item, &info, &prepared]() { prepared = item.PreparePieceLabelData(info); });
+    worker.join();
+    item.ApplyPieceLabelData(prepared);
+    QCoreApplication::processEvents();
+    qInstallMessageHandler(previous);
+
+    QCOMPARE(g_timerWarnings.load(), 0);
+
+    // And the label really is the one the one-step call makes: same lines, same size, same picture room.
+    VTextGraphicsItem synchronous(VTextGraphicsItem::PieceLabel, &piece);
+    synchronous.SetFont(QFont(QStringLiteral("Arial"), 12));
+    synchronous.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    synchronous.UpdatePieceLabelData(info);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(item.GetTextLines(), synchronous.GetTextLines());
+    QCOMPARE(item.boundingRect(), synchronous.boundingRect());
+    QCOMPARE(item.GetTextLines(), 3); // Rok, Voorpand, 2 keer knippen
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The piece label is text on the pattern with nothing behind it. The pattern label keeps the pale block it always
+// had, which is what tells the two apart: the fill used to be one line for both items.
+void TST_VPiece::PieceLabelHasNoBackgroundFill()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    VAbstractValApplication::VApp()->SetPatternUnits(unit);
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("Rok"));
+    info.labelData.SetPartName(QStringLiteral("Voorpand"));
+    info.labelData.SetCutQuantity(2);
+
+    // The paint rule in VTextGraphicsItem::paint is about the item type, so the two items are drawn the same way and
+    // only their type differs. A filled block covers the box; text alone covers a sliver of it.
+    auto InkedFraction = [](VTextGraphicsItem &item) -> qreal
+    {
+        const QRectF box = item.boundingRect().adjusted(-2, -2, 2, 2);
+        QImage image(qCeil(box.width()), qCeil(box.height()), QImage::Format_ARGB32);
+        image.fill(Qt::white);
+
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.translate(-box.topLeft());
+        item.paint(&painter, nullptr, nullptr);
+        painter.end();
+
+        int inked = 0;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = 0; x < image.width(); ++x)
+            {
+                if (image.pixelColor(x, y) != QColor(Qt::white))
+                {
+                    ++inked;
+                }
+            }
+        }
+        return static_cast<qreal>(inked) / static_cast<qreal>(image.width() * image.height());
+    };
+
+    QGraphicsRectItem piece;
+    piece.setRect(QRectF(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                         ToPixel(140, Unit::Mm)));
+
+    VTextGraphicsItem pieceLabel(VTextGraphicsItem::PieceLabel, &piece);
+    pieceLabel.SetFont(QFont(QStringLiteral("Arial"), 12));
+    pieceLabel.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    pieceLabel.UpdatePieceLabelData(info);
+
+    VTextGraphicsItem patternLabel(VTextGraphicsItem::PatternLabel, &piece);
+    patternLabel.SetFont(QFont(QStringLiteral("Arial"), 12));
+    patternLabel.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+    patternLabel.UpdatePatternLabelData(info);
+
+    const qreal pieceInk = InkedFraction(pieceLabel);
+    const qreal patternInk = InkedFraction(patternLabel);
+
+    qInfo() << "inked fraction of the label box: piece" << pieceInk << "pattern" << patternInk;
+
+    QVERIFY2(pieceInk < 0.2, "the piece label draws its text and nothing behind it");
+    QVERIFY2(patternInk > 0.9, "the pattern label keeps its filled block");
+}
+
+//---------------------------------------------------------------------------------------------------------------------
+// The font size the label form stores is the size the text is drawn at: the same lines at 6 and at 20 points do not
+// cover the same amount of ink.
+void TST_VPiece::TheStoredFontSizeChangesTheDrawnText()
+{
+    const Unit unit = Unit::Cm;
+    const VContainer data(nullptr, &unit, VContainer::UniqueNamespace());
+    VAbstractValApplication::VApp()->SetPatternUnits(unit);
+
+    VPieceLabelInfo info(data);
+    info.labelData.SetPatternName(QStringLiteral("Rok"));
+    info.labelData.SetPartName(QStringLiteral("Voorpand"));
+    info.labelData.SetCutQuantity(2);
+
+    auto DarkInk = [&info](int pointSize) -> int
+    {
+        QGraphicsRectItem piece;
+        piece.setRect(QRectF(-ToPixel(20, Unit::Mm), -ToPixel(40, Unit::Mm), ToPixel(120, Unit::Mm),
+                             ToPixel(140, Unit::Mm)));
+
+        VTextGraphicsItem item(VTextGraphicsItem::PieceLabel, &piece);
+        item.SetSize(ToPixel(60, Unit::Mm), ToPixel(40, Unit::Mm));
+        item.SetSVGFontPointSize(pointSize); // what VToolSeamAllowance::SetLabelItem does with the stored size
+        QFont font(QStringLiteral("Arial"));
+        font.setPointSize(pointSize);
+        item.SetFont(font);
+        item.UpdatePieceLabelData(info);
+
+        const QRectF box = item.boundingRect();
+        QImage image(qCeil(box.width()), qCeil(box.height()), QImage::Format_ARGB32);
+        image.fill(Qt::white);
+
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.translate(-box.topLeft());
+        item.paint(&painter, nullptr, nullptr);
+        painter.end();
+
+        return DarkPixels(image, QRectF(image.rect()));
+    };
+
+    // Not "small" and "large": rpcndr.h, which windows.h pulls in, defines small as a macro for char.
+    const int smallInk = DarkInk(6);
+    const int largeInk = DarkInk(20);
+
+    qInfo() << "dark pixels at 6 pt" << smallInk << "at 20 pt" << largeInk;
+    QVERIFY2(smallInk > 0 && largeInk > smallInk, "a bigger point size draws more ink");
+}
+
+
 // A 0.3 cm offset line around a 10 cm square is a 10.6 cm square.
 void TST_VPiece::OffsetLineFull()
 {

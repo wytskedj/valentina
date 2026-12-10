@@ -33,11 +33,11 @@
 #include "../vmisc/vabstractshortcutmanager.h"
 #include "../vmisc/vlockguard.h"
 #include "core/vcmdexport.h"
+#include "graded/vgradedsizesoverlay.h"
 #include "mainwindowsnogui.h"
 
 #include <QDoubleSpinBox>
 #include <QPointer>
-
 namespace Ui
 {
 class MainWindow;
@@ -62,6 +62,8 @@ class Quuid;
 class VBackgroundImageItem;
 class VBackgroundImageControls;
 class VWidgetBackgroundImages;
+class VGradedSizesOverlay;
+class QDockWidget;
 namespace VPE
 {
 class QtColorPicker;
@@ -252,6 +254,9 @@ private slots:
     void UnloadMeasurements();
     void ShowMeasurements();
     void LoadSizeChart();
+    void GradePiece(quint32 pieceId);
+    void ClearGradedSizes();
+    void RemoveGradedOverlay(quint32 pieceId);
     void MeasurementsChanged(const QString &path);
     void SyncMeasurements();
     void MeasurementsSyncTimerTimeout();
@@ -391,6 +396,25 @@ private:
     /** @brief m_actionLoadSizeChart menu entry that makes a size chart column the pattern measurements. */
     QAction *m_actionLoadSizeChart{nullptr};
 
+    /** @brief m_gradedOverlays one stack per graded piece, each a child of that piece's own item. */
+    QHash<quint32, QPointer<VGradedSizesOverlay>> m_gradedOverlays{};
+
+    /** @brief ConnectGradedPieces lets every piece of the detail stage offer its own grading menu entry. */
+    void ConnectGradedPieces();
+    auto GradedOverlay(const QVector<VGradedSizeGeometry> &geometry, bool seamAllowance, quint32 pieceId)
+        -> VGradedSizesOverlay *;
+    void ReportGradedFailure(const QString &message);
+
+    /**
+     * @brief ApplyGradedLayout evaluates every graded size in a helper process and hangs each of them onto the
+     * layout detail of its own piece, so one piece stays one detail however many sizes it carries. It runs before
+     * the layout threads start, because the per-size geometry may only come from those helper processes.
+     */
+    void ApplyGradedLayout(QVector<VLayoutPiece> &pieces, QString *error);
+
+    /** @brief LayoutDetails prepares the pattern's own details for the layout, with every saved graded size on it. */
+    auto LayoutDetails(const QVector<DetailForLayout> &details) -> QVector<VLayoutPiece>;
+
     void InitDimensionControls();
     void InitDimensionGradation(int index, const MeasurementDimension_p &dimension, const QPointer<QComboBox> &control);
     static void InitDimensionXGradation(const QVector<qreal> &bases, const DimesionLabels &labels,
@@ -473,6 +497,15 @@ private:
 
     auto LoadSizeChartFile(const QString &chartPath, QString *error) -> QSharedPointer<VSizeChart>;
     auto ApplySizeChart(const QString &chartPath, const QString &column, QString *error) -> bool;
+
+    /**
+     * @brief DoGradedSizeHelper serves one graded size of a pattern to the window that stacks them.
+     *
+     * It runs instead of the export in console mode, when --gradedOut is given: the pattern is read without a
+     * main window, one size chart column is applied, and the piece outlines of that size are written as JSON
+     * to the given file. The process then ends with V_EX_OK, or with V_EX_DATAERR after writing the error JSON.
+     */
+    void DoGradedSizeHelper(const VCommandLinePtr &cmd);
 
     void ReopenFilesAfterCrash(QStringList &args);
     auto DoExport(const VCommandLinePtr &expParams) -> bool;

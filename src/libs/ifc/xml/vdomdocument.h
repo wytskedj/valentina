@@ -140,6 +140,7 @@ public:
     auto GetLabelTemplate(const QDomElement &element) const -> QVector<VLabelTemplateLine>;
     void SetLabelTemplate(QDomElement &element, const QVector<VLabelTemplateLine> &lines);
 
+
     void TestUniqueId() const;
 
     void RefreshElementIdCache();
